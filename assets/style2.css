@@ -266,3 +266,188 @@ a:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-ra
   .section li,
   .rates-table tr { break-inside: avoid; }
 }
+
+/* Rates tabs (Chrome-style) */
+.rates-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 8px;
+  margin-bottom: -1px;
+  position: relative;
+  z-index: 1;
+  overflow-x: auto;
+}
+.rates-tabs[hidden] { display: none; }
+.rates-tab {
+  font-family: 'Montserrat', sans-serif;
+  font-size: 0.85rem;
+  color: var(--ink);
+  background: rgba(46, 45, 43, 0.07);
+  border: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
+  padding: 9px 18px;
+  margin-top: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease;
+}
+.rates-tab:hover { background: rgba(39, 4, 74, 0.1); }
+.rates-tab:focus-visible { outline: 3px solid var(--teal); outline-offset: -3px; }
+.rates-tab[aria-selected="true"] {
+  background: var(--cream);
+  color: var(--plum);
+  border-bottom-color: var(--cream);
+  padding-top: 12px;
+  margin-top: 0;
+}
+.rates-tab-panel {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px 4px;
+  margin-bottom: 8px;
+}
+.rates-tab-panel[hidden] { display: none; }
+/* Tab label replaces the heading on screen; heading stays for screen readers and print */
+.rates-tabs:not([hidden]) ~ .rates-tab-panel h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media print {
+  .rates-tabs { display: none !important; }
+  .rates-tab-panel,
+  .rates-tab-panel[hidden] { display: block !important; border: none; padding: 0; }
+  .rates-tabs:not([hidden]) ~ .rates-tab-panel h3 {
+    position: static; width: auto; height: auto; margin: 16px 0 8px;
+    overflow: visible; clip: auto; white-space: normal;
+  }
+}
+
+/* Header: role, headline, value statement, buttons */
+.header .headline {
+  color: var(--cream);
+  font-weight: 700;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  margin-top: 12px;
+  text-align: left;
+}
+.header .value-statement {
+  color: var(--cream);
+  opacity: 0.9;
+  font-size: 0.95rem;
+  margin-top: 8px;
+  text-align: left;
+}
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.header .header-cta {
+  margin: 0;
+  border: 2px solid var(--cream);
+}
+.header .header-cta-primary {
+  background: var(--cream);
+  color: var(--maroon);
+}
+.header .header-cta-secondary {
+  background: transparent;
+  color: var(--cream);
+}
+.header .header-cta:focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+.section[id] { scroll-margin-top: 24px; }
+@media print {
+  .header .headline,
+  .header .value-statement { color: var(--ink); opacity: 1; }
+  .header-actions { display: none !important; }
+}
+
+/* Niches + Contact side by side */
+.niches-contact {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.niches-contact .section {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+}
+@media (max-width: 700px) {
+  .niches-contact { flex-direction: column; gap: 0; }
+}
+
+/* Contact Information keeps half width when it is alone in its row */
+.niches-contact .section:only-child { flex: 0 1 calc(50% - 12px); }
+@media (max-width: 700px) {
+  .niches-contact .section:only-child { flex: 0 0 auto; }
+}
+
+/* Collapsible section (Niches & Capabilities) */
+.collapsible-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.collapse-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--plum);
+  background: rgba(39, 4, 74, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.collapse-toggle[hidden] { display: none; }
+.collapse-toggle:hover { background: rgba(39, 4, 74, 0.12); }
+.collapse-toggle:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.collapse-icon {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s ease;
+}
+.collapse-toggle[aria-expanded="false"] .collapse-icon { transform: translateX(-2px) rotate(-45deg); }
+.collapsible.is-collapsed .collapsible-heading {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.collapsible.is-collapsed ul[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .collapse-toggle, .collapse-icon { transition: none; }
+}
+@media print {
+  .collapsible { display: none !important; }
+}
+
+/* Print: keep the two-column card grid, but let each card break between its bullets
+   so a card that does not fit at the bottom of a page no longer leaves a blank gap. */
+@media print {
+  .section ol > li {
+    break-inside: auto;
+  }
+}
