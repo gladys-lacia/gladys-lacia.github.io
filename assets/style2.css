@@ -451,3 +451,6 @@ a:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-ra
     break-inside: auto;
   }
 }
+
+/* Center the Contact Information card (keeps its half width) */
+.niches-contact { justify-content: center; }
