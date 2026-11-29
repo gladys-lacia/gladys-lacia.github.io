@@ -283,15 +283,6 @@ a:focus-visible {
   color: var(--maroon);
 }
 
-.job-title {
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.timeline-note {
-  margin-bottom: 20px;
-}
-
 .timeline {
   list-style: none;
   margin: 0;
@@ -356,6 +347,17 @@ a:focus-visible {
   border-radius: 8px;
 }
 
+/* Single screenshot at the full width of its list item */
+.screenshots.screenshots-full {
+  grid-template-columns: 1fr;
+}
+
+/* Show the whole image at its natural proportions instead of cropping it to 4:3 */
+.screenshots.screenshots-full img {
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
 /* Screenshot "view" button (added by function-portfolio.js) */
 .screenshot-item {
   position: relative;
@@ -395,7 +397,6 @@ a:focus-visible {
   box-shadow: 0 0 0 5px var(--teal);
 }
 
-.view-button[hidden],
 .lightbox[hidden] {
   display: none;
 }
@@ -656,4 +657,53 @@ body.lightbox-open {
   .section h3 { break-after: avoid; }
   .evidence li,
   .screenshot-item { break-inside: avoid; }
+}
+
+/* Hero: headline and "Hire Me" button */
+.header .headline {
+  margin: 10px 0 0;
+  font-family: 'Montserrat', sans-serif;
+  font-size: 1.15rem;
+  line-height: 1.35;
+  color: var(--cream);
+}
+
+.header .role {
+  text-align: left;
+}
+
+.header .hire-button {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 10px 24px;
+  border: 2px solid var(--cream);
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--maroon);
+  font-family: 'Montserrat', sans-serif;
+  font-size: 0.95rem;
+  text-decoration: none;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.header .hire-button:hover {
+  background: transparent;
+  color: var(--cream);
+}
+
+.header .hire-button:focus-visible {
+  outline: 3px solid var(--cream);
+  outline-offset: 3px;
+}
+
+@media print {
+  .header .headline { color: var(--maroon); }
+  .header .hire-button { display: none; }
+}
+
+/* Evidence list: inline "view" button placed after the label text */
+.evidence .view-button-inline {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 8px;
 }
