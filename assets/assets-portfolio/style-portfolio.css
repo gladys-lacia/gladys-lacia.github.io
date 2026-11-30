@@ -707,3 +707,30 @@ body.lightbox-open {
   vertical-align: middle;
   margin-left: 8px;
 }
+
+/* Print: let evidence content flow continuously across pages (screenshots keep full width) */
+@media print {
+  .evidence li,
+  .evidence li:has(.screenshots),
+  .screenshot-item { break-inside: auto; }
+
+  .role-card .block-label { break-after: avoid; }
+
+  /* Thin background strips the page can break between (created by function-portfolio.js while printing) */
+  .print-strip {
+    height: 0;
+    background-repeat: no-repeat;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .screenshot-item.print-slice img { display: none; }
+}
+
+/* Print: show the "view" (eye) buttons even when Chrome's "Background graphics" option is off */
+@media print {
+  .view-button {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

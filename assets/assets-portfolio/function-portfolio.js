@@ -195,3 +195,56 @@
     });
   }
 })();
+
+/* Print support: browsers cannot split an <img> (or one plain box) across two pages, which leaves
+   large blank gaps. Just before printing, each full-width screenshot is replaced by a stack of thin
+   background-image strips. The page can break between strips, so the picture continues onto the
+   next page like text. Everything is restored after printing. */
+(function () {
+  'use strict';
+
+  var STRIPS = 40;
+
+  function toPrint() {
+    var items = document.querySelectorAll('.screenshots-full .screenshot-item');
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var img = item.querySelector('img');
+      if (!img || !img.naturalWidth || item.querySelector('.print-strips')) {
+        continue;
+      }
+      var ratio = img.naturalHeight / img.naturalWidth;
+      var src = 'url("' + (img.currentSrc || img.src).replace(/"/g, '%22') + '")';
+      var holder = document.createElement('div');
+      holder.className = 'print-strips';
+      for (var n = 0; n < STRIPS; n++) {
+        var strip = document.createElement('div');
+        strip.className = 'print-strip';
+        strip.style.backgroundImage = src;
+        strip.style.backgroundSize = '100% ' + (STRIPS * 100) + '%';
+        strip.style.backgroundPosition = '0 ' + (n / (STRIPS - 1) * 100) + '%';
+        strip.style.paddingBottom = (ratio / STRIPS * 100) + '%';
+        holder.appendChild(strip);
+      }
+      item.insertBefore(holder, img);
+      item.classList.add('print-slice');
+    }
+  }
+
+  function fromPrint() {
+    var holders = document.querySelectorAll('.print-strips');
+    for (var i = 0; i < holders.length; i++) {
+      holders[i].parentNode.classList.remove('print-slice');
+      holders[i].parentNode.removeChild(holders[i]);
+    }
+  }
+
+  /* Lazy images that were never scrolled into view have no size yet, so load them all now. */
+  var lazyImages = document.querySelectorAll('.screenshot-item img');
+  for (var k = 0; k < lazyImages.length; k++) {
+    lazyImages[k].loading = 'eager';
+  }
+
+  window.addEventListener('beforeprint', toPrint);
+  window.addEventListener('afterprint', fromPrint);
+})();
