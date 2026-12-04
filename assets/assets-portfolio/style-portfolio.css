@@ -672,7 +672,7 @@ body.lightbox-open {
   text-align: left;
 }
 
-.header .hire-button {
+.header .book-a-call {
   display: inline-block;
   margin-top: 16px;
   padding: 10px 24px;
@@ -686,19 +686,19 @@ body.lightbox-open {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.header .hire-button:hover {
+.header .book-a-call:hover {
   background: transparent;
   color: var(--cream);
 }
 
-.header .hire-button:focus-visible {
+.header .book-a-call:focus-visible {
   outline: 3px solid var(--cream);
   outline-offset: 3px;
 }
 
 @media print {
   .header .headline { color: var(--maroon); }
-  .header .hire-button { display: none; }
+  .header .book-a-call { display: none; }
 }
 
 /* Evidence list: inline "view" button placed after the label text */
@@ -733,4 +733,39 @@ body.lightbox-open {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+}
+
+/* Hero: short note above the "Request a Call" button */
+.header .call-note {
+  margin: 14px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  opacity: 0.92;
+}
+
+.header .call-note + .book-a-call {
+  margin-top: 6px;
+}
+
+@media print {
+  .header .call-note { display: none; }
+}
+
+/* Footer: plain text under a thin line, no box */
+.site-footer {
+  margin-top: 40px;
+  padding: 24px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.site-footer p {
+  margin: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  line-height: 1.7;
+  color: rgba(46, 45, 43, 0.7);
+}
+
+@media print {
+  .site-footer { display: none; }
 }
