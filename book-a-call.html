@@ -97,6 +97,95 @@
       <p>Prefer to write first? <a href="./home.html#contact-information">See my contact details</a>.</p>
     </footer>
   </main>
+
+  <a class="shift-fab" id="shift-link" href="book-a-call.html#shift" target="_blank" rel="noopener" aria-label="Open the private shift schedule" title="Private shift schedule">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
+  </a>
+
+  <!-- Private shift schedule (book-a-call.html#shift) -->
+  <div id="shift-page" hidden>
+
+    <section class="section login" id="shift-login" aria-labelledby="login-title">
+      <h1 id="login-title">Log in to continue. This page is private.</h1>
+      <form id="login-form" novalidate>
+        <div class="field">
+          <label for="login-user">Username</label>
+          <input id="login-user" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-pass">Password</label>
+          <input id="login-pass" type="password" autocomplete="current-password" required />
+        </div>
+        <p class="error" id="login-error" role="alert" hidden>Incorrect username or password.</p>
+        <button type="submit" class="button-set-1">Log in</button>
+      </form>
+    </section>
+
+    <div class="shift-dash" id="shift-dash" hidden>
+      <aside class="side" aria-label="Clients">
+        <div class="side-head">
+          <h2>Clients</h2>
+          <button type="button" id="client-add" class="icon-btn" aria-label="Add client" aria-haspopup="dialog" aria-expanded="false" title="Add client">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"></path></svg>
+          </button>
+        </div>
+        <form class="client-pop" id="client-pop" role="dialog" aria-label="Client details" novalidate hidden>
+          <div class="field">
+            <label for="client-name">Client</label>
+            <input id="client-name" type="text" autocomplete="off" required />
+          </div>
+          <div class="field">
+            <span class="lbl" id="shift-label">Shift Schedule</span>
+            <div class="dd">
+              <button type="button" id="shift-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shift-label shift-button"></button>
+              <ul id="shift-list" class="dd-list" role="listbox" aria-labelledby="shift-label" hidden></ul>
+            </div>
+          </div>
+          <p class="error" id="client-error" role="alert" hidden>Enter the client name and choose a shift schedule.</p>
+          <button type="submit" class="button-set-1">Save</button>
+        </form>
+        <ul class="tabs" id="tabs"></ul>
+      </aside>
+
+      <section class="shift-main" aria-label="Week calendar">
+        <div class="shift-tz">
+          <p>Times shown in <strong id="shift-tz-name"></strong> (<span id="shift-tz-offset"></span>)</p>
+          <span id="shift-tz-label">Preview another timezone</span>
+          <div class="dd">
+            <button type="button" id="shift-tz-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shift-tz-label shift-tz-button"></button>
+            <ul id="shift-tz-list" class="dd-list" role="listbox" aria-labelledby="shift-tz-label" hidden></ul>
+          </div>
+        </div>
+        <div class="cal-scroll" id="cal-scroll">
+          <div class="cal-inner">
+            <div class="cal-head">
+              <button type="button" id="cal-prev" class="cal-nav" aria-label="Previous week">&lsaquo;</button>
+              <div></div>
+              <div class="cal-heads" id="cal-heads"></div>
+              <button type="button" id="cal-next" class="cal-nav" aria-label="Next week">&rsaquo;</button>
+            </div>
+            <div class="cal-body">
+              <div></div>
+              <div id="cal-gutter"></div>
+              <div class="cal-grid" id="cal-grid"></div>
+              <div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="confirm" id="confirm" hidden>
+        <form class="confirm-box" id="confirm-form" role="dialog" aria-modal="true" aria-labelledby="confirm-text" novalidate>
+          <p id="confirm-text"></p>
+          <input id="confirm-input" type="text" autocomplete="off" aria-labelledby="confirm-text" />
+          <div class="confirm-actions">
+            <button type="button" id="confirm-cancel" class="button-quiet">Cancel</button>
+            <button type="submit" id="confirm-ok" class="button-set-1" disabled>Confirm</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
   <script src="./assets/assets-scheduler/book-a-call.js"></script>
 </body>
 </html>
