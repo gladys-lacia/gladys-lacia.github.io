@@ -138,13 +138,30 @@
             <input id="client-name" type="text" autocomplete="off" required />
           </div>
           <div class="field">
+            <span class="lbl" id="rate-label">Rate Option</span>
+            <div class="dd">
+              <button type="button" id="rate-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="rate-label rate-button"></button>
+              <ul id="rate-list" class="dd-list" role="listbox" aria-labelledby="rate-label" hidden></ul>
+            </div>
+          </div>
+          <div class="check">
+            <label><input id="client-ongoing" type="checkbox" /> I’m currently working with this client.</label>
+          </div>
+          <div class="field">
+            <span class="lbl" id="dates-label">Start Date - End Date</span>
+            <div class="date-pair" id="date-pair">
+              <input id="client-start" type="date" min="2022-01-01" max="2052-01-01" aria-label="Start date" required />
+              <input id="client-end" type="date" min="2022-01-01" max="2052-01-01" aria-label="End date" required />
+            </div>
+          </div>
+          <div class="field">
             <span class="lbl" id="shift-label">Shift Schedule</span>
             <div class="dd">
               <button type="button" id="shift-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shift-label shift-button"></button>
               <ul id="shift-list" class="dd-list" role="listbox" aria-labelledby="shift-label" hidden></ul>
             </div>
           </div>
-          <p class="error" id="client-error" role="alert" hidden>Enter the client name and choose a shift schedule.</p>
+          <p class="error" id="client-error" role="alert" hidden>Enter the client name, choose a rate option, set the start date and, unless you are currently working with this client, the end date (it cannot be earlier than the start date), and choose a shift schedule.</p>
           <button type="submit" class="button-set-1">Save</button>
         </form>
         <ul class="tabs" id="tabs"></ul>
@@ -201,6 +218,7 @@
 
       <div class="confirm" id="confirm" hidden>
         <form class="confirm-box" id="confirm-form" role="dialog" aria-modal="true" aria-labelledby="confirm-message" novalidate>
+          <textarea id="confirm-reason" rows="3" aria-label="Reason" hidden></textarea>
           <p id="confirm-message"></p>
           <input id="confirm-input" type="text" autocomplete="off" aria-labelledby="confirm-message" />
           <div class="confirm-actions">

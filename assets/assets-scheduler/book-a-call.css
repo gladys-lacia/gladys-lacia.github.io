@@ -330,3 +330,36 @@ input[type="date"][aria-invalid="true"] { border-color: #C62828; }
 .dp-day.is-today { box-shadow: inset 0 0 0 1px var(--teal); }
 .dp-day.is-selected { background: var(--teal); color: var(--cream); }
 .dp-day[disabled] { opacity: 0.35; text-decoration: line-through; cursor: not-allowed; background: transparent; }
+
+/* ===== Rate option, start/end dates, time block controls ===== */
+.date-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.tab-rate { display: block; font-size: 0.75rem; font-weight: 700; line-height: 1.3; color: var(--plum); overflow-wrap: anywhere; }
+textarea {
+  font: inherit; color: var(--ink); background: #fff; border: 1px solid rgba(46, 45, 43, 0.3);
+  border-radius: 8px; padding: 9px 12px; width: 100%; resize: vertical;
+}
+.cal-event.is-client { background-color: var(--teal); padding-right: 26px; }
+.cal-event.is-client.is-inactive { background-color: rgba(4, 74, 74, 0.28); color: var(--ink); border-color: rgba(4, 74, 74, 0.3); }
+.cal-event.is-client.is-absent { background-color: #FFFEF2; color: var(--ink); border-color: rgba(46, 45, 43, 0.55); }
+.cal-event.is-resting { background-image: repeating-linear-gradient(45deg, rgba(255, 254, 242, 0.38) 0, rgba(255, 254, 242, 0.38) 5px, transparent 5px, transparent 11px); }
+.cal-event.is-absent.is-resting { background-image: repeating-linear-gradient(45deg, rgba(4, 74, 74, 0.3) 0, rgba(4, 74, 74, 0.3) 5px, transparent 5px, transparent 11px); }
+.blk-reason { margin: 2px 0 0; font-size: 0.7rem; overflow-wrap: anywhere; }
+.is-client .blk-btn { background: var(--cream); color: var(--teal); }
+.is-client .blk-btn:hover { background: var(--maroon); color: var(--cream); }
+.is-client.is-absent .blk-btn { background: var(--teal); color: var(--cream); }
+.is-client.is-absent .blk-btn:hover { background: var(--maroon); }
+.blk-att { top: 3px; bottom: auto; right: 3px; }
+.blk-move { left: 3px; }
+.blk-rest { right: 3px; }
+.cal-ghost {
+  position: absolute; z-index: 3; left: 0; right: 0; padding: 2px 4px; font: inherit; font-size: 0.72rem; font-weight: 700;
+  color: var(--teal); background: rgba(4, 74, 74, 0.08); border: 2px dashed var(--teal); border-radius: 6px; cursor: pointer;
+}
+.cal-ghost:hover { background: rgba(4, 74, 74, 0.22); }
+
+/* ===== Ongoing checkbox; date fields sized so the year is not covered by the calendar icon ===== */
+.check label { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
+.check input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--teal); }
+.date-pair.is-single { grid-template-columns: minmax(0, 1fr); }
+.date-pair input[type="date"] { min-width: 0; padding: 9px 6px 9px 8px; font-size: 0.8rem; }
+.date-pair input[type="date"]::-webkit-calendar-picker-indicator { margin: 0 0 0 2px; padding: 0; }

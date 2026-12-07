@@ -250,11 +250,12 @@
   ];
 
   /* MOCK: seed clients so the layout is visible. */
+  var RATES = ['Hourly', 'Daily - 4 hours', 'Weekly - 16 hours', 'Every 15 days - 80 hours full time', 'Monthly - 173.33 hours full time'];
   var clients = [
-    { id: 1, name: 'Sample Client A', shift: 14, active: true },
-    { id: 2, name: 'Sample Client B', shift: 6, active: true }
+    { id: 1, name: 'Sample Client A', shift: 14, active: true, rate: 1, start: '2026-12-01', end: '2027-01-31', moves: {}, state: {} },
+    { id: 2, name: 'Sample Client B', shift: 6, active: true, rate: 2, start: '2026-12-01', end: '2027-01-31', moves: {}, state: {} }
   ];
-  var seq = 2, editing = null, popShift = -1;
+  var seq = 2, editing = null, popShift = -1, popRate = -1, moving = null;
 
   var browserMin = -new Date().getTimezoneOffset();
   var detected = ZONES.filter(function (z) { return z.m === browserMin; })[0] || ZONES[6];
@@ -313,6 +314,7 @@
   }
 
   var shiftDD = makeDD($('shift-button'), $('shift-list'), function (i) { popShift = i; });
+  var rateDD = makeDD($('rate-button'), $('rate-list'), function (i) { popRate = i; });
   var tzDD = makeDD($('shift-tz-button'), $('shift-tz-list'), function (i) { zone = ZONES[i]; refreshZone(); });
 
   function shiftOptions() {
@@ -327,44 +329,67 @@
   }
 
   /* ---------- Confirmation popup ---------- */
-  var expected = '', onConfirm = null;
-  function ask(text, word, ok) {
-    expected = word; onConfirm = ok;
+  var expected = '', onConfirm = null, needReason = false;
+  function confirmReady() {
+    return (!needReason || $('confirm-reason').value.trim() !== '') && (!expected || $('confirm-input').value.trim() === expected);
+  }
+  function ask(text, word, ok, opts) {
+    expected = word; onConfirm = ok; needReason = !!(opts && opts.reason);
     $('confirm-message').textContent = text;
-    $('confirm-input').value = '';
+    $('confirm-reason').value = ''; $('confirm-reason').hidden = !needReason;
+    $('confirm-input').value = ''; $('confirm-input').hidden = !word;
     $('confirm-ok').disabled = true;
     $('confirm').hidden = false;
-    $('confirm-input').focus();
+    (needReason ? $('confirm-reason') : $('confirm-input')).focus();
   }
   function closeAsk() { $('confirm').hidden = true; onConfirm = null; }
-  $('confirm-input').addEventListener('input', function () { $('confirm-ok').disabled = this.value.trim() !== expected; });
+  $('confirm-input').addEventListener('input', function () { $('confirm-ok').disabled = !confirmReady(); });
+  $('confirm-reason').addEventListener('input', function () { $('confirm-ok').disabled = !confirmReady(); });
   $('confirm-cancel').addEventListener('click', closeAsk);
   $('confirm-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    if ($('confirm-input').value.trim() !== expected) return;
-    var fn = onConfirm; closeAsk(); if (fn) fn();
+    if (!confirmReady()) return;
+    var fn = onConfirm, reason = $('confirm-reason').value.trim(); closeAsk(); if (fn) fn(reason);
   });
 
   /* ---------- Client popover (add and edit) ---------- */
   var pop = $('client-pop'), addBtn = $('client-add');
+  function syncEndMin() { $('client-end').min = $('client-start').value || '2022-01-01'; }
+  $('client-start').addEventListener('input', syncEndMin);
+  function syncOngoing() {
+    var on = $('client-ongoing').checked;
+    $('client-end').hidden = on; $('client-end').required = !on;
+    $('date-pair').classList.toggle('is-single', on);
+    $('dates-label').textContent = on ? 'Start Date' : 'Start Date - End Date';
+  }
+  $('client-ongoing').addEventListener('change', syncOngoing);
   function openPop(client) {
     editing = client ? client.id : null;
     $('client-name').value = client ? client.name : '';
     $('client-name').setAttribute('aria-invalid', 'false');
+    popRate = client ? client.rate : -1;
+    rateDD.set(RATES, popRate, 'Select a rate option');
+    $('client-start').value = client ? client.start : '';
+    $('client-end').value = client ? client.end : '';
+    $('client-ongoing').checked = !!(client && client.ongoing);
+    syncOngoing();
+    syncEndMin();
+    $('client-start').setAttribute('aria-invalid', 'false');
+    $('client-end').setAttribute('aria-invalid', 'false');
     popShift = client ? client.shift : -1;
     shiftOptions();
     $('client-error').hidden = true;
     pop.hidden = false; addBtn.setAttribute('aria-expanded', 'true');
     $('client-name').focus();
   }
-  function closePop() { pop.hidden = true; addBtn.setAttribute('aria-expanded', 'false'); }
+    function closePop() { pop.hidden = true; addBtn.setAttribute('aria-expanded', 'false'); }
   addBtn.addEventListener('click', function () { if (pop.hidden || editing !== null) { openPop(null); } else { closePop(); } });
   document.addEventListener('click', function (e) {
     if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('#client-add') && !e.target.closest('.tab-edit')) closePop();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    if (!$('confirm').hidden) closeAsk(); else if (!pop.hidden) closePop();
+    if (!$('confirm').hidden) closeAsk(); else if (!pop.hidden) closePop(); else if (moving) { moving = null; renderCal(); }
   });
 
   function lastActive(skip) {
@@ -372,16 +397,26 @@
     clients.forEach(function (c, i) { if (c.active && c !== skip) idx = i; });
     return idx;
   }
+  function validDate(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2022-01-01' && v <= '2052-01-01'; }
   pop.addEventListener('submit', function (e) {
     e.preventDefault();
-    var name = $('client-name').value.trim(), ok = name !== '' && popShift > -1;
+    var name = $('client-name').value.trim(), s = $('client-start').value, en = $('client-end').value;
+    var ongoing = $('client-ongoing').checked, okS = validDate(s), okE = ongoing || (validDate(en) && okS && en >= s);
+    if (ongoing) en = '';
+    var ok = name !== '' && popShift > -1 && popRate > -1 && okS && okE;
     $('client-name').setAttribute('aria-invalid', name ? 'false' : 'true');
+    $('client-start').setAttribute('aria-invalid', okS ? 'false' : 'true');
+    $('client-end').setAttribute('aria-invalid', okE ? 'false' : 'true');
     $('client-error').hidden = ok;
     if (!ok) return;
     if (editing !== null) {
-      clients.forEach(function (c) { if (c.id === editing) { c.name = name; c.shift = popShift; } });
+      clients.forEach(function (c) {
+        if (c.id !== editing) return;
+        if (c.rate !== popRate || c.start !== s || c.end !== en) c.moves = {};
+        c.name = name; c.shift = popShift; c.rate = popRate; c.start = s; c.end = en; c.ongoing = ongoing;
+      });
     } else {
-      clients.splice(lastActive() + 1, 0, { id: ++seq, name: name, shift: popShift, active: true });
+      clients.splice(lastActive() + 1, 0, { id: ++seq, name: name, shift: popShift, rate: popRate, start: s, end: en, ongoing: ongoing, active: true, moves: {}, state: {} });
     }
     closePop(); renderTabs(); renderCal();
   });
@@ -399,13 +434,63 @@
 
   function hoursOf(c) { var sh = SHIFTS[c.shift]; return (((sh[1] - sh[0]) + 1440) % 1440 || 1440) / 60; }
 
+  /* ---------- Rate options: which days carry a time block ---------- */
+  var RATE_CAP = { 2: 16, 3: 80 }; /* hours per week / per 15 days */
+  var ICON_MOVE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"></path></svg>';
+  var ICON_REST = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 8h1a4 4 0 0 1 0 8h-1"></path><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"></path><path d="M6 2v3M10 2v3M14 2v3"></path></svg>';
+  var ICON_DND = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="M4.9 4.9l14.2 14.2"></path></svg>';
+  var ICON_CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"></path></svg>';
+  var ICON_X = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6L6 18M6 6l12 12"></path></svg>';
+
+  function endOf(c) { return c.end ? baseOf(c.end) : MAX_DATE; } /* no end date: still working with this client */
+  function baseOf(str) { var p = str.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function periodOf(c, base) {
+    if (c.rate === 2) { var m = mondayOf(base); return { lo: m, hi: m + 6 * DAY }; }
+    if (c.rate === 3) { var sb = baseOf(c.start), lo = sb + Math.floor((base - sb) / (15 * DAY)) * 15 * DAY; return { lo: lo, hi: lo + 14 * DAY }; }
+    return null;
+  }
+  /* Days (UTC Monday to Friday, as before) inside the client's start and end dates. */
+  function eligible(c, lo, hi) {
+    var list = [], a = Math.max(lo, baseOf(c.start)), b = Math.min(hi, endOf(c));
+    for (var d = a; d <= b; d += DAY) { var w = new Date(d).getUTCDay(); if (w >= 1 && w <= 5) list.push(d); }
+    return list;
+  }
+  function periodOccs(c, p) {
+    var cap = Math.floor(RATE_CAP[c.rate] / hoursOf(c));
+    return eligible(c, p.lo, p.hi).slice(0, cap).map(function (o) { return { orig: o, base: c.moves[o] !== undefined ? c.moves[o] : o }; });
+  }
+  function occurrences(c, from, to) {
+    var out = [], seen = {}, a = Math.max(from, baseOf(c.start)), b = Math.min(to, endOf(c));
+    for (var d = a; d <= b; d += DAY) {
+      var w = new Date(d).getUTCDay(), p = periodOf(c, d);
+      if (!p) { if (w >= 1 && w <= 5) out.push({ orig: d, base: d }); continue; }
+      if (seen[p.lo]) continue;
+      seen[p.lo] = true;
+      periodOccs(c, p).forEach(function (o) { if (o.base >= from && o.base <= to) out.push(o); });
+    }
+    return out;
+  }
+  function vacantDays(c, base) {
+    var p = periodOf(c, base), taken = periodOccs(c, p).map(function (o) { return o.base; });
+    return eligible(c, p.lo, p.hi).filter(function (d) { return taken.indexOf(d) < 0; });
+  }
+  function moveBlock(c, o, to) {
+    if (to === o.orig) delete c.moves[o.orig]; else c.moves[o.orig] = to;
+    if (c.state[o.base]) { c.state[to] = c.state[o.base]; delete c.state[o.base]; }
+    moving = null; renderCal();
+  }
+  function stateOf(c, base, make) { var s = c.state[base]; if (!s && make) s = c.state[base] = {}; return s; }
+  function addReason(el, text) { var p = document.createElement('p'); p.className = 'blk-reason'; p.textContent = text; el.appendChild(p); }
+
   function renderTabs() {
-    var ul = $('tabs'), total = 0; ul.innerHTML = '';
+    var ul = $('tabs'), total = 0; ul.innerHTML = ''; moving = null;
     clients.forEach(function (c) {
       var excess = 0;
       if (c.active) { var h = hoursOf(c); total += h; excess = Math.max(0, Math.min(h, total - MAX_HOURS)); }
       var li = document.createElement('li');
       li.className = 'tab' + (c.active ? '' : ' is-inactive');
+      var rate = document.createElement('span'); rate.className = 'tab-rate'; rate.textContent = RATES[c.rate];
+      li.appendChild(rate);
       var name = document.createElement('span'); name.className = 'tab-name'; name.textContent = c.name;
       li.appendChild(name);
       if (excess > 0) {
@@ -460,11 +545,9 @@
     clients.forEach(function (c) {
       if (!c.active) return;
       var sh = SHIFTS[c.shift], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
-      for (var k = 0; k <= 6; k++) {
-        var base = first.getTime() + k * DAY, dow = new Date(base).getUTCDay();
-        if (dow < 1 || dow > 5) continue;
-        list.push([base + sh[0] * 60000, base + sh[0] * 60000 + dur * 60000]);
-      }
+      occurrences(c, first.getTime(), first.getTime() + 6 * DAY).forEach(function (o) {
+        list.push([o.base + sh[0] * 60000, o.base + sh[0] * 60000 + dur * 60000]);
+      });
     });
     items.forEach(function (it) { if (it.id !== skipId) list.push([it.s, it.e]); });
     return list;
@@ -692,7 +775,7 @@
       for (var h = 0; h < 24; h++) { var g = document.createElement('div'); g.className = 'cal-hour'; g.textContent = hm(h * 60).replace(':00', ''); gutter.appendChild(g); }
     }
     var nowShift = Date.now() + zone.m * 60000, today = nowShift - (((nowShift % DAY) + DAY) % DAY);
-    var cols = [];
+    var cols = [], ghosts = [];
     for (var i = 0; i < 7; i++) {
       var ds = weekStart + i * DAY;
       var head = document.createElement('div'); head.className = 'cal-dayhead' + (ds === today ? ' is-today' : '');
@@ -700,23 +783,27 @@
         var s = document.createElement('span'); s.className = p[0]; s.textContent = p[1]; head.appendChild(s);
       });
       heads.appendChild(head);
-      var col = document.createElement('div'); col.className = 'cal-col'; grid.appendChild(col); cols.push([]);
+      var col = document.createElement('div'); col.className = 'cal-col'; grid.appendChild(col); cols.push([]); ghosts.push([]);
     }
-    function addSegments(s0, e0, extra) {
+    function addSegments(s0, e0, extra, into) {
+      var target = into || cols;
       for (var d = 0; d < 7; d++) {
         var ds2 = weekStart + d * DAY, a = Math.max(s0, ds2), b = Math.min(e0, ds2 + DAY);
-        if (b > a) { var seg = { s: (a - ds2) / 60000, e: (b - ds2) / 60000 }; Object.keys(extra).forEach(function (key) { seg[key] = extra[key]; }); cols[d].push(seg); }
+        if (b > a) { var seg = { s: (a - ds2) / 60000, e: (b - ds2) / 60000 }; Object.keys(extra).forEach(function (key) { seg[key] = extra[key]; }); target[d].push(seg); }
       }
     }
     /* Each active client's shift starts on UTC Monday to Friday; place it in the shown timezone. */
     clients.forEach(function (c) {
-      if (!c.active) return;
       var sh = SHIFTS[c.shift], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
-      for (var k = -2; k <= 8; k++) {
-        var base = weekStart + k * DAY, dow = new Date(base).getUTCDay();
-        if (dow < 1 || dow > 5) continue;
-        var s0 = base + (sh[0] + zone.m) * 60000;
-        addSegments(s0, s0 + dur * 60000, { c: c });
+      occurrences(c, weekStart - 2 * DAY, weekStart + 8 * DAY).forEach(function (o) {
+        var s0 = o.base + (sh[0] + zone.m) * 60000;
+        addSegments(s0, s0 + dur * 60000, { c: c, o: o });
+      });
+      if (moving && moving.c === c) {
+        vacantDays(c, moving.o.base).forEach(function (v) {
+          var g0 = v + (sh[0] + zone.m) * 60000;
+          addSegments(g0, g0 + dur * 60000, { c: c, ghost: v }, ghosts);
+        });
       }
     });
     items.forEach(function (it) { addSegments(it.s + zone.m * 60000, it.e + zone.m * 60000, { it: it }); });
@@ -729,10 +816,40 @@
         el.style.left = (ev.lane / ev.lanes * 100) + '%';
         el.style.width = (100 / ev.lanes) + '%';
         if (ev.c) {
-          el.className = 'cal-event ev-' + (ev.c.id % 4);
+          var cl = ev.c, oc = ev.o, st = stateOf(cl, oc.base, false) || {}, rated = cl.rate === 2 || cl.rate === 3;
+          el.className = 'cal-event is-client' + (cl.active ? '' : ' is-inactive') + (st.absent ? ' is-absent' : '') + (st.rest ? ' is-resting' : '');
           el.innerHTML = '<strong></strong><span></span>';
-          el.firstChild.textContent = ev.c.name;
+          el.firstChild.textContent = cl.name;
           el.lastChild.textContent = hm(ev.s) + ' – ' + hm(ev.e);
+          if (st.absent) addReason(el, 'Absent: ' + st.absent);
+          if (st.rest) addReason(el, 'Rest: ' + st.rest);
+          if (cl.active) {
+            el.classList.add('has-actions');
+            if (rated) {
+              el.appendChild(button('icon-btn blk-btn blk-move', 'Move: ' + cl.name, ICON_MOVE, function () {
+                moving = (moving && moving.c === cl && moving.o.base === oc.base) ? null : { c: cl, o: oc };
+                renderCal();
+              }));
+            }
+            if (st.rest) {
+              el.appendChild(button('icon-btn blk-btn blk-rest', 'Do Not Disturb: ' + cl.name, ICON_DND, function () {
+                ask('Type UNREST to confirm.', 'UNREST', function () { delete stateOf(cl, oc.base, true).rest; renderCal(); });
+              }));
+            } else {
+              el.appendChild(button('icon-btn blk-btn blk-rest', 'Rest: ' + cl.name, ICON_REST, function () {
+                ask('Enter the reason for resting.', '', function (r) { stateOf(cl, oc.base, true).rest = r; renderCal(); }, { reason: true });
+              }));
+              if (st.absent) {
+                el.appendChild(button('icon-btn blk-btn blk-att', 'Absent, mark present: ' + cl.name, ICON_X, function () {
+                  ask('Type PRESENT to confirm.', 'PRESENT', function () { delete stateOf(cl, oc.base, true).absent; renderCal(); });
+                }));
+              } else {
+                el.appendChild(button('icon-btn blk-btn blk-att', 'Present, mark absent: ' + cl.name, ICON_CHECK, function () {
+                  ask('Type ABSENT to confirm.', 'ABSENT', function (r) { stateOf(cl, oc.base, true).absent = r; renderCal(); }, { reason: true });
+                }));
+              }
+            }
+          }
         } else {
           var it = ev.it, sleep = it.type === 'sleep', label = sleep ? 'Sleep' : it.name;
           el.className = 'cal-event has-actions ' + (sleep ? 'is-sleep' : 'is-event');
@@ -752,6 +869,17 @@
           el.appendChild(button('icon-btn blk-btn blk-edit', 'Edit: ' + label, ICON_EDIT, function () { openBubble(it.type, it); }));
         }
         grid.children[d].appendChild(el);
+      });
+    });
+    ghosts.forEach(function (list, d) {
+      list.forEach(function (g) {
+        var gb = document.createElement('button');
+        gb.type = 'button'; gb.className = 'cal-ghost';
+        gb.style.top = (g.s / 60 * HOUR_PX) + 'px';
+        gb.style.height = Math.max(20, (g.e - g.s) / 60 * HOUR_PX - 2) + 'px';
+        gb.setAttribute('aria-label', 'Move ' + g.c.name + ' here'); gb.title = 'Move here'; gb.textContent = 'Move here';
+        gb.addEventListener('click', function () { if (moving) moveBlock(g.c, moving.o, g.ghost); });
+        grid.children[d].appendChild(gb);
       });
     });
     /* Current-time line across today's column (the Worker's UTC time, shown in the selected timezone) */
@@ -785,7 +913,7 @@
 
   $('logout').addEventListener('click', function () {
     loggedIn = false;
-    closePop(); closeAsk(); closeBubbles();
+    closePop(); closeAsk(); closeBubbles(); moving = null;
     $('shift-dash').hidden = true; $('shift-login').hidden = false;
     $('login-user').value = ''; $('login-pass').value = '';
     $('login-error').hidden = true;
