@@ -247,3 +247,86 @@ fieldset.goals input { width: 18px; height: 18px; accent-color: var(--teal); }
 
 /* Today button on the right, across from "Times shown in" */
 .shift-tz-row { justify-content: space-between; }
+
+/* ===== Hours indicator, add client popup beside the sidebar ===== */
+.side-head { height: 72px; }
+.side-title { min-width: 0; }
+.side-total { margin: 0; font-size: 0.8rem; line-height: 1.3; font-weight: 700; color: var(--ink); opacity: 0.8; }
+.tab-load { display: block; margin-top: 4px; font-size: 0.78rem; font-weight: 700; color: #C62828; }
+.client-pop { top: 0; right: auto; left: calc(100% + 1px); width: 100%; border-radius: 0 12px 12px 0; }
+
+/* ===== Add sleep / Add event bubbles ===== */
+.shift-actions { display: flex; align-items: center; gap: 8px; }
+.bubble-wrap { position: relative; display: flex; }
+.bubble {
+  position: absolute; z-index: 15; top: calc(100% + 12px); right: 0; display: grid; gap: 14px; width: 300px; padding: 16px;
+  background: var(--cream); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
+.bubble::before {
+  content: ""; position: absolute; top: -7px; right: 10px; width: 12px; height: 12px; background: var(--cream);
+  border-top: 1px solid var(--line); border-left: 1px solid var(--line); transform: rotate(45deg);
+}
+.bubble .lbl { font-weight: 700; font-size: 0.92rem; }
+.bubble .error, .bubble .form-note { margin: 0; }
+.bubble .button-set-1 { justify-self: start; }
+input[type="date"] {
+  font: inherit; color: var(--ink); background: #fff; border: 1px solid rgba(46, 45, 43, 0.3);
+  border-radius: 8px; padding: 9px 12px; width: 100%;
+}
+input[type="date"][aria-invalid="true"] { border-color: #C62828; }
+
+/* Timezone row: week number across from the dropdown */
+.shift-tz-pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shift-tz-pick .dd { flex: 0 1 300px; }
+.week-no { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 1rem; color: var(--plum); white-space: nowrap; }
+
+/* Event and sleep blocks, and the current-time line */
+.cal-event.has-actions { padding-bottom: 26px; }
+.cal-event.is-event { background: #FFFEF2; color: var(--ink); border: 1px solid rgba(46, 45, 43, 0.55); }
+.cal-event.is-sleep { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+.sleep-icon { display: block; font-size: 1rem; line-height: 1.25; }
+.blk-btn { position: absolute; bottom: 3px; width: 20px; height: 20px; }
+.blk-btn svg { width: 12px; height: 12px; }
+.blk-del { left: 3px; }
+.blk-edit { right: 3px; }
+.is-sleep .blk-btn { background: var(--cream); color: var(--ink); }
+.is-sleep .blk-btn:hover { background: var(--maroon); color: var(--cream); }
+.cal-now { position: absolute; z-index: 4; right: 0; left: -1px; height: 0; border-top: 2px solid #C62828; pointer-events: none; }
+.cal-now::before { content: ""; position: absolute; top: -6px; left: -5px; width: 10px; height: 10px; border-radius: 50%; background: #C62828; }
+
+@media (max-width: 800px) {
+  .client-pop { top: 72px; right: 0; left: 0; width: auto; border-radius: 0 0 12px 12px; }
+  .shift-main { position: relative; }
+  .bubble-wrap { position: static; }
+  .bubble { top: 56px; right: 12px; left: 12px; width: auto; }
+  .bubble::before { display: none; }
+  .shift-tz-pick .dd { flex: 1 1 auto; }
+}
+
+/* Bubbles line up with the right edge of the button group; the pointer sits under the clicked button */
+.shift-actions { position: relative; }
+.bubble-wrap { position: static; }
+.bubble::before { right: var(--arrow, 10px); }
+@media (max-width: 800px) {
+  .shift-actions { position: static; }
+}
+
+/* Keep fields inside the popups: let the single grid column shrink to the popup width */
+.bubble, .client-pop, .confirm-box { grid-template-columns: minmax(0, 1fr); }
+.bubble .field, .client-pop .field { min-width: 0; }
+.bubble input, .client-pop input, .confirm-box input { min-width: 0; max-width: 100%; }
+
+/* Add sleep date picker: dates with 8 hours of sleep are disabled */
+.dd-button[aria-invalid="true"] { border-color: #C62828; }
+.dp { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; left: 0; padding: 10px; background: #fff; border: 1px solid rgba(46, 45, 43, 0.3); border-radius: 8px; box-shadow: var(--shadow); }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.dp-title { font-weight: 700; font-size: 0.9rem; }
+.dp-nav { width: 28px; height: 28px; padding: 0 0 2px; font-size: 1.1rem; line-height: 1; color: var(--teal); background: var(--cream); border: 1px solid var(--line); border-radius: 50%; cursor: pointer; }
+.dp-nav[disabled] { opacity: 0.35; cursor: not-allowed; }
+.dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.dp-wd { font-size: 0.7rem; font-weight: 700; color: var(--teal); }
+.dp-day { height: 32px; padding: 0; font: inherit; font-size: 0.82rem; color: var(--ink); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.dp-day:hover { background: rgba(4, 74, 74, 0.1); }
+.dp-day.is-today { box-shadow: inset 0 0 0 1px var(--teal); }
+.dp-day.is-selected { background: var(--teal); color: var(--cream); }
+.dp-day[disabled] { opacity: 0.35; text-decoration: line-through; cursor: not-allowed; background: transparent; }

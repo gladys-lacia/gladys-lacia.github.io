@@ -223,7 +223,7 @@
   'use strict';
 
   var MOCK_USER = 'user-admin', MOCK_PASS = 'adminpass';
-  var DAY = 86400000, HOUR_PX = 48;
+  var DAY = 86400000, HOUR_PX = 48, MAX_HOURS = 12;
   var MIN_DATE = Date.UTC(2022, 0, 1), MAX_DATE = Date.UTC(2052, 0, 1);
   var TITLE = document.title;
 
@@ -285,7 +285,7 @@
       if (o && opts.length) { opts[cur > -1 ? cur : 0].focus(); }
     }
     function pick(i) { cur = i; mark(); btn.textContent = opts[i].textContent; open(false); btn.focus(); onPick(i); }
-    btn.addEventListener('click', function () { open(list.hidden); });
+    btn.addEventListener('click', function () { if (list.hidden && !opts.length) return; open(list.hidden); });
     list.addEventListener('keydown', function (e) {
       var i = opts.indexOf(document.activeElement), n = opts.length;
       if (e.key === 'ArrowDown') { e.preventDefault(); opts[(i + 1) % n].focus(); }
@@ -319,6 +319,7 @@
     shiftDD.set(SHIFTS.map(function (s, i) { return shiftText(i) + ' ' + zone.u; }), popShift, 'Select a shift schedule');
   }
   function refreshZone() {
+    closeBubbles();
     $('shift-tz-name').textContent = zone.n;
     $('shift-tz-offset').textContent = zone.u;
     shiftOptions();
@@ -396,12 +397,21 @@
     return b;
   }
 
+  function hoursOf(c) { var sh = SHIFTS[c.shift]; return (((sh[1] - sh[0]) + 1440) % 1440 || 1440) / 60; }
+
   function renderTabs() {
-    var ul = $('tabs'); ul.innerHTML = '';
+    var ul = $('tabs'), total = 0; ul.innerHTML = '';
     clients.forEach(function (c) {
+      var excess = 0;
+      if (c.active) { var h = hoursOf(c); total += h; excess = Math.max(0, Math.min(h, total - MAX_HOURS)); }
       var li = document.createElement('li');
       li.className = 'tab' + (c.active ? '' : ' is-inactive');
       var name = document.createElement('span'); name.className = 'tab-name'; name.textContent = c.name;
+      li.appendChild(name);
+      if (excess > 0) {
+        var load = document.createElement('span'); load.className = 'tab-load';
+        load.textContent = 'High Load Client: ' + excess + ' hours'; li.appendChild(load);
+      }
       var st = button('tab-status', 'Status of ' + c.name + ': ' + (c.active ? 'Active' : 'Inactive'), c.active ? 'Active' : 'Inactive', function () {
         if (c.active) {
           ask('Type INACTIVE to confirm.', 'INACTIVE', function () {
@@ -414,16 +424,240 @@
         }
       });
       st.className = 'tab-status'; st.title = '';
-      var del = button('icon-btn tab-icon tab-del', 'Delete: ' + c.name, ICON_DEL, function () {
-        ask('Type DELETE to confirm.', 'DELETE', function () {
-          clients.splice(clients.indexOf(c), 1); renderTabs(); renderCal();
-        });
-      });
-      var edit = button('icon-btn tab-icon tab-edit', 'Edit: ' + c.name, ICON_EDIT, function () { openPop(c); });
-      [name, st, del, edit].forEach(function (el) { li.appendChild(el); });
+      li.appendChild(st);
+      if (c.active) {
+        li.appendChild(button('icon-btn tab-icon tab-del', 'Delete: ' + c.name, ICON_DEL, function () {
+          ask('Type DELETE to confirm.', 'DELETE', function () {
+            clients.splice(clients.indexOf(c), 1); renderTabs(); renderCal();
+          });
+        }));
+        li.appendChild(button('icon-btn tab-icon tab-edit', 'Edit: ' + c.name, ICON_EDIT, function () { openPop(c); }));
+      }
       ul.appendChild(li);
     });
+    $('side-total').textContent = 'Total hours: ' + total + ' hours';
+    addBtn.hidden = total >= MAX_HOURS;
   }
+
+  /* ---------- Add sleep / Add event bubbles ---------- */
+  var items = [], itemSeq = 0, B = {}, TIMES = [];
+  for (var q = 0; q < 96; q++) TIMES.push(hm(q * 15));
+
+  function localDate(utc) {
+    var d = new Date(utc + zone.m * 60000);
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  function localMin(utc) { return (((Math.floor((utc + zone.m * 60000) / 60000) % 1440) + 1440) % 1440); }
+  function toUtc(dateStr, minutes) {
+    var p = dateStr.split('-');
+    return Date.UTC(+p[0], +p[1] - 1, +p[2]) + minutes * 60000 - zone.m * 60000;
+  }
+  function durText(min) { var h = Math.floor(min / 60), m = min % 60; return h + 'h' + (m ? ' ' + m + 'm' : ''); }
+
+  /* Busy time (UTC ms) near a date: active clients' shifts plus other events and sleep. */
+  function busyNear(dayStartUtc, skipId) {
+    var list = [], first = new Date(dayStartUtc - 2 * DAY); first.setUTCHours(0, 0, 0, 0);
+    clients.forEach(function (c) {
+      if (!c.active) return;
+      var sh = SHIFTS[c.shift], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
+      for (var k = 0; k <= 6; k++) {
+        var base = first.getTime() + k * DAY, dow = new Date(base).getUTCDay();
+        if (dow < 1 || dow > 5) continue;
+        list.push([base + sh[0] * 60000, base + sh[0] * 60000 + dur * 60000]);
+      }
+    });
+    items.forEach(function (it) { if (it.id !== skipId) list.push([it.s, it.e]); });
+    return list;
+  }
+  function isFree(s, e, skipId) {
+    return busyNear(s, skipId).every(function (b) { return b[0] >= e || b[1] <= s; });
+  }
+  function refreshFrom(S) {
+    var d = S.date.value, texts = [];
+    S.fromQs = [];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2022-01-01' && d <= '2052-01-01') {
+      var day = toUtc(d, 0), busy = busyNear(day, S.editing);
+      for (var q = 0; q < 96; q++) {
+        var a = day + q * 900000, b = a + 900000;
+        if (busy.every(function (x) { return x[0] >= b || x[1] <= a; })) { S.fromQs.push(q); texts.push(TIMES[q]); }
+      }
+    }
+    var idx = S.fromQs.indexOf(S.from);
+    if (idx < 0) S.from = -1;
+    S.ddFrom.set(texts, idx, texts.length ? 'Select a time' : (d ? 'No available times' : 'Choose a date first'));
+    refreshTo(S);
+  }
+  function refreshTo(S) {
+    var texts = [];
+    S.toDurs = [];
+    if (S.from > -1) {
+      var s0 = toUtc(S.date.value, S.from * 15), busy = busyNear(s0, S.editing);
+      var cap = S.kind === 'sleep' ? SLEEP_MAX - sleepMinutes(S.date.value, S.editing) : 1440;
+      for (var n = 1; n <= 96 && n * 15 <= cap; n++) {
+        var a = s0 + (n - 1) * 900000, b = a + 900000;
+        if (!busy.every(function (x) { return x[0] >= b || x[1] <= a; })) break;
+        S.toDurs.push(n * 15);
+        texts.push(hm(S.from * 15 + n * 15) + (S.from * 15 + n * 15 >= 1440 ? ' (next day)' : ''));
+      }
+    }
+    var idx = S.toDurs.indexOf(S.dur);
+    if (idx < 0) S.dur = 0;
+    S.ddTo.set(texts, idx, S.from < 0 ? 'Select a From time first' : 'Select a time');
+  }
+
+  var SLEEP_MAX = 480; /* minutes of sleep allowed per date (8 hours) */
+  /* Sleep already logged under a date (counted by the date a sleep starts, in the shown timezone). */
+  function sleepMinutes(dateStr, skipId) {
+    var total = 0;
+    items.forEach(function (it) { if (it.type === 'sleep' && it.id !== skipId && localDate(it.s) === dateStr) total += (it.e - it.s) / 60000; });
+    return total;
+  }
+
+  function dateField(k) {
+    if (k !== 'sleep') {
+      return '<div class="field"><label for="' + k + '-date">Date</label><input id="' + k + '-date" type="date" min="2022-01-01" max="2052-01-01" required /></div>';
+    }
+    return '<div class="field"><span class="lbl" id="sleep-date-label">Date</span><div class="dd"><input id="sleep-date" type="hidden" />' +
+      '<button type="button" id="sleep-date-button" class="dd-button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="sleep-date-label sleep-date-button"></button>' +
+      '<div id="sleep-date-picker" class="dp" role="dialog" aria-label="Choose a date" hidden></div></div></div>';
+  }
+
+  /* Date picker for Add sleep: dates that already hold 8 hours of sleep cannot be clicked. */
+  function buildPicker(S) {
+    var dp = S.form.querySelector('#sleep-date-picker'), btn = S.form.querySelector('#sleep-date-button'), vy = 0, vm = 0;
+    S.dp = dp; S.dateBtn = btn;
+    S.syncDate = function () {
+      var p = S.date.value.split('-');
+      btn.textContent = S.date.value ? fmtDay(Date.UTC(+p[0], +p[1] - 1, +p[2]), { month: 'long', day: 'numeric', year: 'numeric' }) : 'Select a date';
+    };
+    function nav(label, text, delta, disabled) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'dp-nav'; b.textContent = text; b.setAttribute('aria-label', label); b.disabled = disabled;
+      b.addEventListener('click', function () { vm += delta; if (vm < 0) { vm = 11; vy--; } if (vm > 11) { vm = 0; vy++; } render(); });
+      return b;
+    }
+    function render() {
+      var t = new Date(Date.now() + zone.m * 60000), todayStr = t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+      var lead = (new Date(Date.UTC(vy, vm, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(vy, vm + 1, 0)).getUTCDate(), idx = vy * 12 + vm;
+      dp.innerHTML = '';
+      var head = document.createElement('div'); head.className = 'dp-head';
+      var title = document.createElement('span'); title.className = 'dp-title'; title.textContent = fmtDay(Date.UTC(vy, vm, 1), { month: 'long', year: 'numeric' });
+      head.appendChild(nav('Previous month', '\u2039', -1, idx <= 2022 * 12));
+      head.appendChild(title);
+      head.appendChild(nav('Next month', '\u203A', 1, idx >= 2052 * 12));
+      dp.appendChild(head);
+      var grid = document.createElement('div'); grid.className = 'dp-grid';
+      ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].forEach(function (w) { var c = document.createElement('span'); c.className = 'dp-wd'; c.textContent = w; grid.appendChild(c); });
+      for (var i = 0; i < lead; i++) grid.appendChild(document.createElement('span'));
+      for (var d = 1; d <= days; d++) {
+        var ds = vy + '-' + pad(vm + 1) + '-' + pad(d), full = sleepMinutes(ds, S.editing) >= SLEEP_MAX;
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = d;
+        b.className = 'dp-day' + (ds === S.date.value ? ' is-selected' : '') + (ds === todayStr ? ' is-today' : '');
+        b.disabled = ds < '2022-01-01' || ds > '2052-01-01' || full;
+        if (full) { b.title = '8 hours of sleep already logged'; }
+        b.setAttribute('aria-label', fmtDay(Date.UTC(vy, vm, d), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + (full ? ', 8 hours of sleep already logged' : ''));
+        (function (val) { b.addEventListener('click', function () {
+          S.date.value = val; S.syncDate(); dp.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus();
+          S.date.dispatchEvent(new Event('input'));
+        }); })(ds);
+        grid.appendChild(b);
+      }
+      dp.appendChild(grid);
+    }
+    btn.addEventListener('click', function () {
+      if (!dp.hidden) { dp.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
+      var base = S.date.value ? S.date.value.split('-') : null, t = new Date(Date.now() + zone.m * 60000);
+      vy = base ? +base[0] : t.getUTCFullYear(); vm = base ? +base[1] - 1 : t.getUTCMonth();
+      render(); dp.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    });
+    dp.addEventListener('click', function (e) { e.stopPropagation(); }); /* the grid is rebuilt on every click */
+    document.addEventListener('click', function (e) {
+      if (!dp.hidden && !btn.parentNode.contains(e.target)) { dp.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    });
+  }
+
+  function ddField(k, which, label) {
+    var id = k + '-' + which;
+    return '<div class="field"><span class="lbl" id="' + id + '-label">' + label + '</span><div class="dd">' +
+      '<button type="button" id="' + id + '-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="' + id + '-label ' + id + '-button"></button>' +
+      '<ul id="' + id + '-list" class="dd-list" role="listbox" aria-labelledby="' + id + '-label" hidden></ul></div></div>';
+  }
+
+  function buildBubble(k) {
+    var wrap = document.querySelector('.bubble-wrap[data-kind="' + k + '"]');
+    var f = document.createElement('form');
+    f.className = 'bubble'; f.noValidate = true; f.hidden = true;
+    f.setAttribute('role', 'dialog'); f.setAttribute('aria-label', k === 'event' ? 'Add event' : 'Add sleep');
+    f.innerHTML =
+      (k === 'event' ? '<div class="field"><label for="event-name">Event</label><input id="event-name" type="text" autocomplete="off" required /></div>' : '') +
+      dateField(k) +
+      ddField(k, 'from', 'From') + ddField(k, 'to', 'To') +
+      '<p class="form-note"></p><p class="error" role="alert" hidden></p><button type="submit" class="button-set-1">Save</button>';
+    wrap.appendChild(f);
+    var S = { kind: k, wrap: wrap, btn: wrap.querySelector('button'), form: f, from: -1, dur: 0, fromQs: [], toDurs: [], editing: null,
+      name: f.querySelector('#event-name'), date: f.querySelector('#' + k + '-date'),
+      note: f.querySelector('.form-note'), err: f.querySelector('.error') };
+    S.ddFrom = makeDD(f.querySelector('#' + k + '-from-button'), f.querySelector('#' + k + '-from-list'), function (i) { S.from = S.fromQs[i]; refreshTo(S); });
+    S.ddTo = makeDD(f.querySelector('#' + k + '-to-button'), f.querySelector('#' + k + '-to-list'), function (i) { S.dur = S.toDurs[i]; });
+    S.date.addEventListener('input', function () { refreshFrom(S); });
+    if (k === 'sleep') buildPicker(S);
+    S.btn.addEventListener('click', function () {
+      var wasOpen = !f.hidden && S.editing === null; closeBubbles(); closePop();
+      if (!wasOpen) openBubble(k, null);
+    });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nm = k === 'event' ? S.name.value.trim() : 'Sleep', d = S.date.value, msg = '';
+      var okDate = /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2022-01-01' && d <= '2052-01-01';
+      if (!nm) msg = 'Enter the event name.';
+      else if (!okDate) msg = 'Choose a date from January 1, 2022 to January 1, 2052.';
+      else if (S.from < 0 || !S.dur) msg = 'Choose the From and To times.';
+      else if (k === 'sleep' && sleepMinutes(d, S.editing) + S.dur > SLEEP_MAX) msg = 'Sleep for one day can total 8 hours at most.';
+      else if (!isFree(toUtc(d, S.from * 15), toUtc(d, S.from * 15) + S.dur * 60000, S.editing)) msg = 'That time is no longer available.';
+      if (S.name) S.name.setAttribute('aria-invalid', nm ? 'false' : 'true');
+      S.date.setAttribute('aria-invalid', okDate ? 'false' : 'true');
+      if (S.dateBtn) S.dateBtn.setAttribute('aria-invalid', okDate ? 'false' : 'true');
+      S.err.textContent = msg; S.err.hidden = !msg;
+      if (msg) return;
+      var s0 = toUtc(d, S.from * 15), e0 = s0 + S.dur * 60000;
+      if (S.editing !== null) {
+        items.forEach(function (it) { if (it.id === S.editing) { it.name = nm; it.s = s0; it.e = e0; } });
+      } else {
+        items.push({ id: ++itemSeq, type: k, name: nm, s: s0, e: e0 });
+      }
+      closeBubbles(); renderCal();
+    });
+    return S;
+  }
+  ['sleep', 'event'].forEach(function (k) { B[k] = buildBubble(k); });
+
+  function openBubble(k, it) {
+    closeBubbles(); closePop();
+    var S = B[k], t = new Date(Date.now() + zone.m * 60000);
+    S.editing = it ? it.id : null;
+    if (S.name) { S.name.value = it ? it.name : ''; S.name.setAttribute('aria-invalid', 'false'); }
+    var dv = it ? localDate(it.s) : t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+    if (k === 'sleep' && !it && sleepMinutes(dv, null) >= SLEEP_MAX) dv = ''; /* today is already full */
+    S.date.value = dv;
+    S.date.setAttribute('aria-invalid', 'false');
+    if (S.syncDate) { S.syncDate(); S.dp.hidden = true; S.dateBtn.setAttribute('aria-expanded', 'false'); S.dateBtn.setAttribute('aria-invalid', 'false'); }
+    S.from = it ? localMin(it.s) / 15 : -1; S.dur = it ? (it.e - it.s) / 60000 : 0;
+    refreshFrom(S);
+    S.note.textContent = 'Times are in ' + zone.n + ' (' + zone.u + ').';
+    S.err.hidden = true;
+    S.form.hidden = false; S.btn.setAttribute('aria-expanded', 'true');
+    var ar = S.wrap.parentNode.getBoundingClientRect(), br = S.btn.getBoundingClientRect();
+    S.form.style.setProperty('--arrow', Math.round(ar.right - (br.left + br.width / 2)) - 6 + 'px');
+    (S.name || S.dateBtn || S.date).focus();
+  }
+  function closeBubbles() {
+    Object.keys(B).forEach(function (k) { B[k].form.hidden = true; B[k].btn.setAttribute('aria-expanded', 'false'); B[k].editing = null; if (B[k].dp) B[k].dp.hidden = true; });
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.bubble-wrap') && !e.target.closest('.blk-btn')) closeBubbles();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('confirm').hidden) closeBubbles(); });
 
   /* ---------- Week calendar ---------- */
   function layoutLanes(list) {
@@ -446,13 +680,18 @@
     flush();
   }
 
+  function weekNo(mon) {
+    var y = new Date(mon + 6 * DAY).getUTCFullYear();
+    return Math.round((mon - mondayOf(Date.UTC(y, 0, 1))) / (7 * DAY)) + 1;
+  }
+
   function renderCal() {
     var heads = $('cal-heads'), grid = $('cal-grid'), gutter = $('cal-gutter');
     heads.innerHTML = ''; grid.innerHTML = '';
     if (!gutter.firstChild) {
       for (var h = 0; h < 24; h++) { var g = document.createElement('div'); g.className = 'cal-hour'; g.textContent = hm(h * 60).replace(':00', ''); gutter.appendChild(g); }
     }
-    var t = new Date(Date.now() + zone.m * 60000), today = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate());
+    var nowShift = Date.now() + zone.m * 60000, today = nowShift - (((nowShift % DAY) + DAY) % DAY);
     var cols = [];
     for (var i = 0; i < 7; i++) {
       var ds = weekStart + i * DAY;
@@ -463,6 +702,12 @@
       heads.appendChild(head);
       var col = document.createElement('div'); col.className = 'cal-col'; grid.appendChild(col); cols.push([]);
     }
+    function addSegments(s0, e0, extra) {
+      for (var d = 0; d < 7; d++) {
+        var ds2 = weekStart + d * DAY, a = Math.max(s0, ds2), b = Math.min(e0, ds2 + DAY);
+        if (b > a) { var seg = { s: (a - ds2) / 60000, e: (b - ds2) / 60000 }; Object.keys(extra).forEach(function (key) { seg[key] = extra[key]; }); cols[d].push(seg); }
+      }
+    }
     /* Each active client's shift starts on UTC Monday to Friday; place it in the shown timezone. */
     clients.forEach(function (c) {
       if (!c.active) return;
@@ -470,28 +715,53 @@
       for (var k = -2; k <= 8; k++) {
         var base = weekStart + k * DAY, dow = new Date(base).getUTCDay();
         if (dow < 1 || dow > 5) continue;
-        var s0 = base + (sh[0] + zone.m) * 60000, e0 = s0 + dur * 60000;
-        for (var d = 0; d < 7; d++) {
-          var ds2 = weekStart + d * DAY, a = Math.max(s0, ds2), b = Math.min(e0, ds2 + DAY);
-          if (b > a) cols[d].push({ s: (a - ds2) / 60000, e: (b - ds2) / 60000, c: c });
-        }
+        var s0 = base + (sh[0] + zone.m) * 60000;
+        addSegments(s0, s0 + dur * 60000, { c: c });
       }
     });
+    items.forEach(function (it) { addSegments(it.s + zone.m * 60000, it.e + zone.m * 60000, { it: it }); });
     cols.forEach(function (list, d) {
       layoutLanes(list);
       list.forEach(function (ev) {
-        var el = document.createElement('div');
-        el.className = 'cal-event ev-' + (ev.c.id % 4);
+        var el = document.createElement('div'), hPx = Math.max(20, (ev.e - ev.s) / 60 * HOUR_PX - 2);
         el.style.top = (ev.s / 60 * HOUR_PX) + 'px';
-        el.style.height = Math.max(20, (ev.e - ev.s) / 60 * HOUR_PX - 2) + 'px';
+        el.style.height = hPx + 'px';
         el.style.left = (ev.lane / ev.lanes * 100) + '%';
         el.style.width = (100 / ev.lanes) + '%';
-        el.innerHTML = '<strong></strong><span></span>';
-        el.firstChild.textContent = ev.c.name;
-        el.lastChild.textContent = hm(ev.s) + ' – ' + hm(ev.e);
+        if (ev.c) {
+          el.className = 'cal-event ev-' + (ev.c.id % 4);
+          el.innerHTML = '<strong></strong><span></span>';
+          el.firstChild.textContent = ev.c.name;
+          el.lastChild.textContent = hm(ev.s) + ' – ' + hm(ev.e);
+        } else {
+          var it = ev.it, sleep = it.type === 'sleep', label = sleep ? 'Sleep' : it.name;
+          el.className = 'cal-event has-actions ' + (sleep ? 'is-sleep' : 'is-event');
+          if (sleep) {
+            var ic = document.createElement('span'); ic.className = 'sleep-icon'; ic.innerHTML = '&#128164;'; el.appendChild(ic);
+            if (hPx >= 64) { var du = document.createElement('span'); du.textContent = durText((it.e - it.s) / 60000); el.appendChild(du); }
+          } else {
+            var nm = document.createElement('strong'); nm.textContent = it.name; el.appendChild(nm);
+            if (hPx >= 72) { var tm = document.createElement('span'); tm.textContent = hm(ev.s) + ' – ' + hm(ev.e); el.appendChild(tm); }
+          }
+          el.appendChild(button('icon-btn blk-btn blk-del', 'Delete: ' + label, ICON_DEL, function () {
+            var word = sleep ? 'DELETE SLEEP' : 'DELETE EVENT';
+            ask('Type ' + word + ' to confirm.', word, function () {
+              items = items.filter(function (x) { return x.id !== it.id; }); renderCal();
+            });
+          }));
+          el.appendChild(button('icon-btn blk-btn blk-edit', 'Edit: ' + label, ICON_EDIT, function () { openBubble(it.type, it); }));
+        }
         grid.children[d].appendChild(el);
       });
     });
+    /* Current-time line across today's column (the Worker's UTC time, shown in the selected timezone) */
+    var ti = (today - weekStart) / DAY;
+    if (ti >= 0 && ti < 7) {
+      var line = document.createElement('div'); line.className = 'cal-now'; line.setAttribute('aria-hidden', 'true');
+      line.style.top = ((nowShift - today) / 3600000 * HOUR_PX) + 'px';
+      grid.children[ti].appendChild(line);
+    }
+    $('week-no').textContent = 'Week ' + weekNo(weekStart);
     $('cal-prev').disabled = weekStart <= mondayOf(MIN_DATE);
     $('cal-next').disabled = weekStart >= mondayOf(MAX_DATE);
   }
@@ -515,13 +785,15 @@
 
   $('logout').addEventListener('click', function () {
     loggedIn = false;
-    closePop(); closeAsk();
+    closePop(); closeAsk(); closeBubbles();
     $('shift-dash').hidden = true; $('shift-login').hidden = false;
     $('login-user').value = ''; $('login-pass').value = '';
     $('login-error').hidden = true;
     $('side-user').textContent = '';
     $('login-user').focus();
   });
+
+  setInterval(function () { if (loggedIn) renderCal(); }, 60000);
 
   function route() {
     var on = location.hash === '#shift';
