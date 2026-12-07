@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gladys Lacia &colon; Book an Appointment Schedule</title>
+  <meta name="description" content="Book a 60-minute call with Gladys Lacia, virtual assistant and SEO content writer." />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" href="./assets/gdlcfavicon2.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&family=Lato:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/assets-scheduler/book-a-call.css" />
+  <meta name="theme-color" content="#4A0404" />
+</head>
+<body>
+  <main class="document">
+
+    <header class="header">
+      <h1>Book an Appointment Schedule</h1>
+      <ul class="meta">
+        <li>&#9201; 60-minute appointments</li>
+        <li>&#127909; Google Meet video conference info added after booking</li>
+      </ul>
+      <p class="description">I help busy business owners keep their content and community work moving by writing their blogs and newsletters, planning social media posts on a calendar, and running keyword research and website audits that show what to fix next for search. You only review and approve, and you can see progress as the work gets done.</p>
+      <p class="call-note"><em>Pick a time that works for you. You will get a confirmation with the meeting link.</em></p>
+    </header>
+
+    <section class="section" id="picker" aria-labelledby="picker-title">
+      <h2 id="picker-title">Pick a date and time</h2>
+      <div class="tz-row">
+        <span>Times shown in <strong id="tz-name">your timezone</strong> (<span id="tz-offset"></span>)</span>
+        <div class="tz-demo">
+          <span id="tz-label">Preview another timezone</span>
+          <div class="dd">
+            <button type="button" id="tz-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="tz-label tz-button"></button>
+            <ul id="tz-list" class="dd-list" role="listbox" aria-labelledby="tz-label" hidden></ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="picker-grid">
+        <div>
+          <h3>Date</h3>
+          <div id="days" class="days" role="listbox" aria-label="Available dates"></div>
+        </div>
+        <div>
+          <h3 id="times-title">Time</h3>
+          <div id="times" class="times" role="listbox" aria-label="Available times"></div>
+          <p id="empty" class="empty" hidden>No openings in the next 3 days. Please check back tomorrow.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="details" aria-labelledby="details-title" hidden>
+      <h2 id="details-title">Your details</h2>
+      <p class="chosen" id="chosen"></p>
+      <form id="booking-form" novalidate>
+        <div class="field-row">
+          <div class="field">
+            <label for="first-name">First name</label>
+            <input id="first-name" name="firstName" type="text" autocomplete="given-name" required />
+          </div>
+          <div class="field">
+            <label for="last-name">Last name</label>
+            <input id="last-name" name="lastName" type="text" autocomplete="family-name" required />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" autocomplete="email" required />
+          </div>
+          <div class="field">
+            <label for="whatsapp">WhatsApp number</label>
+            <input id="whatsapp" name="whatsapp" type="tel" autocomplete="tel" placeholder="+63 900 000 0000" required />
+          </div>
+        </div>
+        <fieldset class="field goals" aria-describedby="goal-error">
+          <legend>Goal (choose at least one)</legend>
+          <label><input type="checkbox" name="goal" value="Driving Traffic" /> Driving Traffic</label>
+          <label><input type="checkbox" name="goal" value="Generating Leads" /> Generating Leads</label>
+          <label><input type="checkbox" name="goal" value="Driving Sales" /> Driving Sales</label>
+          <label><input type="checkbox" name="goal" value="Building Brand Awareness" /> Building Brand Awareness</label>
+          <p class="error" id="goal-error" role="alert" hidden>Choose at least one goal.</p>
+        </fieldset>
+        <button type="submit" class="button-set-1 submit">Book appointment</button>
+        <p class="form-note">You will get a calendar invitation and an email confirmation. After booking, you can invite others from the calendar invitation.</p>
+      </form>
+    </section>
+
+    <section class="section" id="confirmation" aria-live="polite" hidden>
+      <h2>You are booked</h2>
+      <p id="confirm-text"></p>
+      <p class="form-note">Mockup only: no booking was saved and no email was sent.</p>
+    </section>
+
+    <footer class="site-footer">
+      <p>Prefer to write first? <a href="./home.html#contact-information">See my contact details</a>.</p>
+    </footer>
+  </main>
+  <script src="./assets/assets-scheduler/book-a-call.js"></script>
+</body>
+</html>
