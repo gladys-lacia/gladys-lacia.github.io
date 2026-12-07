@@ -145,11 +145,18 @@
           <button type="submit" class="button-set-1">Save</button>
         </form>
         <ul class="tabs" id="tabs"></ul>
+        <div class="side-foot">
+          <button type="button" id="logout" class="button-quiet">Log out</button>
+          <span class="side-user" id="side-user"></span>
+        </div>
       </aside>
 
       <section class="shift-main" aria-label="Week calendar">
         <div class="shift-tz">
-          <p>Times shown in <strong id="shift-tz-name"></strong> (<span id="shift-tz-offset"></span>)</p>
+          <div class="shift-tz-row">
+            <p>Times shown in <strong id="shift-tz-name"></strong> (<span id="shift-tz-offset"></span>)</p>
+            <button type="button" id="cal-today" class="cal-nav cal-today">Today</button>
+          </div>
           <span id="shift-tz-label">Preview another timezone</span>
           <div class="dd">
             <button type="button" id="shift-tz-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shift-tz-label shift-tz-button"></button>
@@ -175,9 +182,9 @@
       </section>
 
       <div class="confirm" id="confirm" hidden>
-        <form class="confirm-box" id="confirm-form" role="dialog" aria-modal="true" aria-labelledby="confirm-text" novalidate>
-          <p id="confirm-text"></p>
-          <input id="confirm-input" type="text" autocomplete="off" aria-labelledby="confirm-text" />
+        <form class="confirm-box" id="confirm-form" role="dialog" aria-modal="true" aria-labelledby="confirm-message" novalidate>
+          <p id="confirm-message"></p>
+          <input id="confirm-input" type="text" autocomplete="off" aria-labelledby="confirm-message" />
           <div class="confirm-actions">
             <button type="button" id="confirm-cancel" class="button-quiet">Cancel</button>
             <button type="submit" id="confirm-ok" class="button-set-1" disabled>Confirm</button>

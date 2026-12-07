@@ -329,7 +329,7 @@
   var expected = '', onConfirm = null;
   function ask(text, word, ok) {
     expected = word; onConfirm = ok;
-    $('confirm-text').textContent = text;
+    $('confirm-message').textContent = text;
     $('confirm-input').value = '';
     $('confirm-ok').disabled = true;
     $('confirm').hidden = false;
@@ -497,6 +497,7 @@
   }
   $('cal-prev').addEventListener('click', function () { weekStart -= 7 * DAY; renderCal(); });
   $('cal-next').addEventListener('click', function () { weekStart += 7 * DAY; renderCal(); });
+  $('cal-today').addEventListener('click', function () { weekStart = mondayOf(Date.now()); renderCal(); });
 
   /* ---------- Login and routing ---------- */
   $('login-form').addEventListener('submit', function (e) {
@@ -506,9 +507,20 @@
     $('login-error').hidden = ok;
     if (!ok) { u.focus(); return; }
     loggedIn = true; p.value = '';
+    $('side-user').textContent = u.value.trim();
     $('shift-login').hidden = true; $('shift-dash').hidden = false;
     renderTabs(); refreshZone();
     $('cal-scroll').scrollTop = 7 * HOUR_PX;
+  });
+
+  $('logout').addEventListener('click', function () {
+    loggedIn = false;
+    closePop(); closeAsk();
+    $('shift-dash').hidden = true; $('shift-login').hidden = false;
+    $('login-user').value = ''; $('login-pass').value = '';
+    $('login-error').hidden = true;
+    $('side-user').textContent = '';
+    $('login-user').focus();
   });
 
   function route() {
