@@ -259,7 +259,8 @@
 
   var browserMin = -new Date().getTimezoneOffset();
   var detected = ZONES.filter(function (z) { return z.m === browserMin; })[0] || ZONES[6];
-  var zone = detected;
+  var zone = detected;     /* the calendar's preview timezone */
+  var popZone = detected;  /* the client form's own timezone */
   var loggedIn = false;
   var weekStart = mondayOf(Date.now()); /* the Worker's date, UTC+0 */
 
@@ -274,7 +275,7 @@
     var m = ((min % 1440) + 1440) % 1440, h = Math.floor(m / 60);
     return pad(h % 12 || 12) + ':' + pad(m % 60) + ' ' + (h < 12 ? 'AM' : 'PM');
   }
-  function shiftText(i) { return hm(SHIFTS[i][0] + zone.m) + ' – ' + hm(SHIFTS[i][1] + zone.m); }
+  function shiftText(i, z) { z = z || zone; return hm(SHIFTS[i][0] + z.m) + ' – ' + hm(SHIFTS[i][1] + z.m); }
   function fmtDay(ms, opts) { return new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: 'UTC' }, opts)).format(new Date(ms)); }
 
   /* ---------- Dropdown (same behavior as the timezone dropdown above) ---------- */
@@ -316,24 +317,51 @@
   var shiftChoices = [];
   var shiftDD = makeDD($('shift-button'), $('shift-list'), function (i) { popShift = shiftChoices[i]; });
   var rateDD = makeDD($('rate-button'), $('rate-list'), function (i) { popRate = i; shiftOptions(); });
+  var ptzDD = makeDD($('client-tz-button'), $('client-tz-list'), function (i) { popZone = ZONES[i]; shiftOptions(); });
+  function zoneTexts() { return ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }); }
   var tzDD = makeDD($('shift-tz-button'), $('shift-tz-list'), function (i) { zone = ZONES[i]; refreshZone(); });
 
   function shiftOptions() {
     /* Rates of 15 days or a month take only 8-hour shifts; every other rate takes only the shorter ones. */
     var full = popRate === 3 || popRate === 4;
+    /* Once the dates are set, only shifts that fit the free time are offered: no overlap with the other active
+       clients' time blocks, events or sleep on any day the new shift would repeat. */
+    var sd = $('client-start').value, ed = $('client-end').value, ongoing = $('client-ongoing').checked;
+    var known = validDate(sd) && (ongoing || (validDate(ed) && ed >= sd)), buckets = {};
+    function put(a, b) { for (var k = Math.floor(a / DAY); k <= Math.floor((b - 1) / DAY); k++) (buckets[k] = buckets[k] || []).push([a, b]); }
+    if (known) {
+      var lo = baseOf(sd) - 3 * DAY, hi = (ongoing ? MAX_DATE : baseOf(ed)) + 3 * DAY;
+      clients.forEach(function (c2) {
+        if (!c2.active || c2.id === editing) return;
+        var s2 = SHIFTS[c2.shift], d2 = ((s2[1] - s2[0]) + 1440) % 1440 || 1440;
+        occurrences(c2, lo, hi).forEach(function (o) { put(o.base + s2[0] * 60000, o.base + s2[0] * 60000 + d2 * 60000); });
+      });
+      items.forEach(function (it) { put(it.s, it.e); });
+    }
+    function fits(i) {
+      var sh = SHIFTS[i], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
+      var temp = { shift: i, rate: popRate < 0 ? 0 : popRate, start: sd, end: ongoing ? '' : ed, tz: popZone.m, moves: {} };
+      return occurrences(temp, startOf(temp), endOf(temp)).every(function (o) {
+        var a = o.base + sh[0] * 60000, b = a + dur * 60000;
+        for (var k = Math.floor(a / DAY); k <= Math.floor((b - 1) / DAY); k++) {
+          var l = buckets[k];
+          if (l && l.some(function (x) { return x[0] < b && x[1] > a; })) return false;
+        }
+        return true;
+      });
+    }
     shiftChoices = [];
     SHIFTS.forEach(function (s, i) {
       var is8 = (((s[1] - s[0]) + 1440) % 1440 || 1440) === 480;
-      if (popRate < 0 || is8 === full) shiftChoices.push(i);
+      if ((popRate < 0 || is8 === full) && (!known || fits(i))) shiftChoices.push(i);
     });
     if (shiftChoices.indexOf(popShift) < 0) popShift = -1;
-    shiftDD.set(shiftChoices.map(function (i) { return shiftText(i) + ' ' + zone.u; }), shiftChoices.indexOf(popShift), 'Select a shift schedule');
+    shiftDD.set(shiftChoices.map(function (i) { return shiftText(i, popZone) + ' ' + popZone.u; }), shiftChoices.indexOf(popShift), known && !shiftChoices.length ? 'No available shift schedules' : 'Select a shift schedule');
   }
   function refreshZone() {
     closeBubbles();
     $('shift-tz-name').textContent = zone.n;
     $('shift-tz-offset').textContent = zone.u;
-    shiftOptions();
     renderCal();
   }
 
@@ -422,6 +450,8 @@
     if (s && e && e < s) { $('client-end').value = ''; dpEnd.sync(); }
   }
   $('client-start').addEventListener('input', syncEndMin);
+  ['client-start', 'client-end'].forEach(function (id) { $(id).addEventListener('input', shiftOptions); });
+  $('client-ongoing').addEventListener('change', shiftOptions);
   function syncOngoing() {
     var on = $('client-ongoing').checked;
     $('client-end').parentNode.hidden = on;
@@ -435,6 +465,8 @@
     $('client-name').setAttribute('aria-invalid', 'false');
     popRate = client ? client.rate : -1;
     rateDD.set(RATES, popRate, 'Select a rate option');
+    popZone = ZONES.filter(function (z) { return z.m === (client && client.tz !== undefined ? client.tz : detected.m); })[0] || detected;
+    ptzDD.set(zoneTexts(), ZONES.indexOf(popZone));
     $('client-start').value = client ? client.start : '';
     $('client-end').value = client ? client.end : '';
     $('client-ongoing').checked = !!(client && client.ongoing);
@@ -442,6 +474,7 @@
     dpStart.sync(); dpEnd.sync(); dpStart.close(); dpEnd.close();
     $('client-start').setAttribute('aria-invalid', 'false'); dpStart.btn.setAttribute('aria-invalid', 'false');
     $('client-end').setAttribute('aria-invalid', 'false'); dpEnd.btn.setAttribute('aria-invalid', 'false');
+    ['rate-button', 'client-tz-button', 'shift-button'].forEach(function (id) { $(id).setAttribute('aria-invalid', 'false'); });
     popShift = client ? client.shift : -1;
     shiftOptions();
     $('client-error').hidden = true;
@@ -474,16 +507,28 @@
     $('client-start').setAttribute('aria-invalid', okS ? 'false' : 'true');
     $('client-end').setAttribute('aria-invalid', okE ? 'false' : 'true');
     dpStart.btn.setAttribute('aria-invalid', okS ? 'false' : 'true'); dpEnd.btn.setAttribute('aria-invalid', okE ? 'false' : 'true');
+    $('rate-button').setAttribute('aria-invalid', popRate > -1 ? 'false' : 'true');
+    $('client-tz-button').setAttribute('aria-invalid', popZone ? 'false' : 'true');
+    $('shift-button').setAttribute('aria-invalid', popShift > -1 ? 'false' : 'true');
+    var missing = [];
+    if (!name) missing.push('Client');
+    if (popRate < 0) missing.push('Rate Option');
+    if (!popZone) missing.push('Timezone');
+    if (!okS) missing.push(validDate(s) ? 'Start Date (not a Saturday or Sunday)' : 'Start Date');
+    if (!okE) missing.push(validDate(en) && okS && en < s ? 'End Date (not earlier than the Start Date)' : 'End Date');
+    if (popShift < 0) missing.push('Shift Schedule');
+    $('client-error').textContent = 'Required: ' + missing.join(', ') + '.';
+    ok = ok && !!popZone;
     $('client-error').hidden = ok;
     if (!ok) return;
     if (editing !== null) {
       clients.forEach(function (c) {
         if (c.id !== editing) return;
-        if (c.rate !== popRate || c.start !== s || c.end !== en || c.shift !== popShift) c.moves = {};
+        if (c.rate !== popRate || c.start !== s || c.end !== en || c.shift !== popShift || (c.tz !== undefined ? c.tz : detected.m) !== popZone.m) { c.moves = {}; c.tz = popZone.m; }
         c.name = name; c.shift = popShift; c.rate = popRate; c.start = s; c.end = en; c.ongoing = ongoing;
       });
     } else {
-      clients.splice(lastActive() + 1, 0, { id: ++seq, name: name, shift: popShift, rate: popRate, start: s, end: en, ongoing: ongoing, active: true, moves: {}, state: {} });
+      clients.splice(lastActive() + 1, 0, { id: ++seq, name: name, shift: popShift, rate: popRate, start: s, end: en, ongoing: ongoing, tz: popZone.m, active: true, moves: {}, state: {} });
     }
     closePop(); renderTabs(); renderCal();
   });
@@ -502,7 +547,7 @@
   function hoursOf(c) { var sh = SHIFTS[c.shift]; return (((sh[1] - sh[0]) + 1440) % 1440 || 1440) / 60; }
 
   /* ---------- Rate options: which days carry a time block ---------- */
-  var RATE_CAP = { 2: 16, 3: 80 }; /* hours per week / per 15 days */
+  var RATE_CAP = { 0: 20, 1: 20, 2: 16, 3: 80, 4: 40 }; /* hours per week / per 15 days */
   var ICON_MOVE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"></path></svg>';
   var ICON_REST = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 8h1a4 4 0 0 1 0 8h-1"></path><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"></path><path d="M6 2v3M10 2v3M14 2v3"></path></svg>';
   var ICON_DND = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10"></circle><path d="M4.9 4.9l14.2 14.2"></path></svg>';
@@ -511,31 +556,53 @@
 
   /* The start and end dates are dates in the user's own timezone, as entered. A shift is stored by the UTC day it starts on,
      so shift that day back or forward until it matches the entered local date. */
-  function shiftDay(c) { return Math.floor((SHIFTS[c.shift][0] + detected.m) / 1440); }
+  function shiftDay(c) { return Math.floor((SHIFTS[c.shift][0] + (c.tz !== undefined ? c.tz : detected.m)) / 1440); } /* c.tz: the timezone the dates were entered in */
   function startOf(c) { return baseOf(c.start) - shiftDay(c) * DAY; }
   function endOf(c) { return c.end ? baseOf(c.end) - shiftDay(c) * DAY : MAX_DATE; } /* no end date: still working with this client */
   function baseOf(str) { var p = str.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
   function periodOf(c, base) {
     var sd = shiftDay(c) * DAY;
-    if (c.rate === 2) { var m = mondayOf(base + sd) - sd; return { lo: m, hi: m + 6 * DAY }; }
+    if (c.rate <= 2 || c.rate === 4) { var m = mondayOf(base + sd) - sd; return { lo: m, hi: m + 6 * DAY }; }
     if (c.rate === 3) { var sb = startOf(c), lo = sb + Math.floor((base - sb) / (15 * DAY)) * 15 * DAY; return { lo: lo, hi: lo + 14 * DAY }; }
     return null;
   }
   /* Days (UTC Monday to Friday, as before) inside the client's start and end dates. */
   function eligible(c, lo, hi) {
     var list = [], sd = shiftDay(c) * DAY, a = Math.max(lo, startOf(c)), b = Math.min(hi, endOf(c));
-    for (var d = a; d <= b; d += DAY) { var w = new Date(d + sd).getUTCDay(); if (w >= 1 && w <= 5) list.push(d); }
+    for (var d = a; d <= b; d += DAY) {
+      var w = new Date(d + sd).getUTCDay(); /* every rate except Weekly takes Monday to Friday only */
+      if (c.rate === 2 || (w >= 1 && w <= 5)) list.push(d);
+    }
     return list;
   }
+  /* Every 15 days: at most 40 hours in any week and 80 hours in any 15-day window. Windows are built in order from the
+     start date, because a week can straddle two windows; the result is kept on the client until its settings change. */
+  function windowDays(c, idx) {
+    var sig = [c.rate, c.shift, c.start, c.end, c.tz].join('|');
+    if (!c._m || c._m.sig !== sig) c._m = { sig: sig, list: [], wk: {} };
+    var h = hoursOf(c), capWeek = Math.floor(40 / h), capWin = Math.floor(80 / h), sd = shiftDay(c) * DAY;
+    while (c._m.list.length <= idx) {
+      var lo = startOf(c) + c._m.list.length * 15 * DAY, picks = [];
+      eligible(c, lo, lo + 14 * DAY).forEach(function (d) {
+        var wkey = mondayOf(d + sd) - sd, n = c._m.wk[wkey] || 0;
+        if (picks.length < capWin && n < capWeek) { picks.push(d); c._m.wk[wkey] = n + 1; }
+      });
+      c._m.list.push(picks);
+    }
+    return c._m.list[idx];
+  }
   function periodOccs(c, p) {
+    if (c.rate === 3) {
+      return windowDays(c, Math.round((p.lo - startOf(c)) / (15 * DAY))).map(function (o) { return { orig: o, base: c.moves[o] !== undefined ? c.moves[o] : o }; });
+    }
     var cap = Math.floor(RATE_CAP[c.rate] / hoursOf(c));
     return eligible(c, p.lo, p.hi).slice(0, cap).map(function (o) { return { orig: o, base: c.moves[o] !== undefined ? c.moves[o] : o }; });
   }
   function occurrences(c, from, to) {
     var out = [], seen = {}, sd = shiftDay(c) * DAY, a = Math.max(from, startOf(c)), b = Math.min(to, endOf(c));
     for (var d = a; d <= b; d += DAY) {
-      var w = new Date(d + sd).getUTCDay(), p = periodOf(c, d);
-      if (!p) { if (w >= 1 && w <= 5) out.push({ orig: d, base: d }); continue; }
+      var p = periodOf(c, d);
+      if (!p) { out.push({ orig: d, base: d }); continue; }
       if (seen[p.lo]) continue;
       seen[p.lo] = true;
       periodOccs(c, p).forEach(function (o) { if (o.base >= from && o.base <= to) out.push(o); });
@@ -563,7 +630,9 @@
       li.className = 'tab' + (c.active ? '' : ' is-inactive');
       var rate = document.createElement('span'); rate.className = 'tab-rate'; rate.textContent = RATES[c.rate];
       li.appendChild(rate);
-      var name = document.createElement('span'); name.className = 'tab-name'; name.textContent = c.name;
+      var name = document.createElement('span'); name.className = 'tab-name';
+      var ctz = ZONES.filter(function (z) { return z.m === (c.tz !== undefined ? c.tz : detected.m); })[0] || detected;
+      name.textContent = c.name + ' (' + ctz.u + ')';
       li.appendChild(name);
       if (excess > 0) {
         var load = document.createElement('span'); load.className = 'tab-load';
@@ -901,7 +970,7 @@
           if (st.rest) addReason(el, 'Rest: ' + st.rest);
           if (cl.active) {
             el.classList.add('has-actions');
-            if (rated) {
+            if (rated && !st.rest && !st.absent) { /* Move goes away while resting or absent */
               el.appendChild(button('icon-btn blk-btn blk-move', 'Move: ' + cl.name, ICON_MOVE, function () {
                 moving = (moving && moving.c === cl && moving.o.base === oc.base) ? null : { c: cl, o: oc };
                 renderCal();
@@ -912,8 +981,8 @@
                 ask('Type UNREST to confirm.', 'UNREST', function () { delete stateOf(cl, oc.base, true).rest; renderCal(); });
               }));
             } else {
-              el.appendChild(button('icon-btn blk-btn blk-rest', 'Rest: ' + cl.name, ICON_REST, function () {
-                ask('Enter the reason for resting.', '', function (r) { stateOf(cl, oc.base, true).rest = r; renderCal(); }, { reason: true });
+              if (!st.absent) el.appendChild(button('icon-btn blk-btn blk-rest', 'Rest: ' + cl.name, ICON_REST, function () {
+                ask('Enter the reason for resting.', '', function (r) { stateOf(cl, oc.base, true).rest = r; moving = null; renderCal(); }, { reason: true });
               }));
               if (st.absent) {
                 el.appendChild(button('icon-btn blk-btn blk-att', 'Absent, mark present: ' + cl.name, ICON_X, function () {
@@ -921,7 +990,7 @@
                 }));
               } else {
                 el.appendChild(button('icon-btn blk-btn blk-att', 'Present, mark absent: ' + cl.name, ICON_CHECK, function () {
-                  ask('Type ABSENT to confirm.', 'ABSENT', function (r) { stateOf(cl, oc.base, true).absent = r; renderCal(); }, { reason: true });
+                  ask('Type ABSENT to confirm.', 'ABSENT', function (r) { stateOf(cl, oc.base, true).absent = r; moving = null; renderCal(); }, { reason: true });
                 }));
               }
             }

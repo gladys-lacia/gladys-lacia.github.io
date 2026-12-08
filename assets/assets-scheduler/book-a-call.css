@@ -368,3 +368,11 @@ textarea {
 .date-pair .dd-button { padding: 7px 24px 7px 8px; }
 .date-pair .dp { right: auto; min-width: 250px; }
 .date-pair .dd:last-child .dp { right: 0; left: auto; }
+
+/* Rate Option and Timezone side by side inside the client popup, with wrapped text */
+.client-pop .field-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.client-pop .field-pair .dd-button { padding: 7px 24px 7px 8px; font-size: 0.8rem; }
+.client-pop .field-pair .dd-list li { font-size: 0.8rem; }
+
+/* Required fields in the client popup */
+.req::after { content: " *"; color: #C62828; }

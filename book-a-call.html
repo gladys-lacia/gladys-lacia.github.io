@@ -134,21 +134,30 @@
         </div>
         <form class="client-pop" id="client-pop" role="dialog" aria-label="Client details" novalidate hidden>
           <div class="field">
-            <label for="client-name">Client</label>
-            <input id="client-name" type="text" autocomplete="off" required />
+            <label for="client-name" class="req">Client</label>
+            <input id="client-name" type="text" autocomplete="off" required aria-required="true" />
           </div>
-          <div class="field">
-            <span class="lbl" id="rate-label">Rate Option</span>
-            <div class="dd">
-              <button type="button" id="rate-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="rate-label rate-button"></button>
-              <ul id="rate-list" class="dd-list" role="listbox" aria-labelledby="rate-label" hidden></ul>
+          <div class="field-pair">
+            <div class="field">
+              <span class="lbl req" id="rate-label">Rate Option</span>
+              <div class="dd">
+                <button type="button" id="rate-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="rate-label rate-button"></button>
+                <ul id="rate-list" class="dd-list" role="listbox" aria-labelledby="rate-label" hidden></ul>
+              </div>
+            </div>
+            <div class="field">
+              <span class="lbl req" id="client-tz-label">Timezone</span>
+              <div class="dd">
+                <button type="button" id="client-tz-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="client-tz-label client-tz-button"></button>
+                <ul id="client-tz-list" class="dd-list" role="listbox" aria-labelledby="client-tz-label" hidden></ul>
+              </div>
             </div>
           </div>
           <div class="check">
             <label><input id="client-ongoing" type="checkbox" /> I’m currently working with this client.</label>
           </div>
           <div class="field">
-            <span class="lbl" id="dates-label">Start Date - End Date</span>
+            <span class="lbl req" id="dates-label">Start Date - End Date</span>
             <div class="date-pair" id="date-pair">
               <div class="dd">
                 <input id="client-start" type="hidden" />
@@ -163,7 +172,7 @@
             </div>
           </div>
           <div class="field">
-            <span class="lbl" id="shift-label">Shift Schedule</span>
+            <span class="lbl req" id="shift-label">Shift Schedule</span>
             <div class="dd">
               <button type="button" id="shift-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="shift-label shift-button"></button>
               <ul id="shift-list" class="dd-list" role="listbox" aria-labelledby="shift-label" hidden></ul>
