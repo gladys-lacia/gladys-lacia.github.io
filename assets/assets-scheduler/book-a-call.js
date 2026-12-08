@@ -313,12 +313,21 @@
     };
   }
 
-  var shiftDD = makeDD($('shift-button'), $('shift-list'), function (i) { popShift = i; });
-  var rateDD = makeDD($('rate-button'), $('rate-list'), function (i) { popRate = i; });
+  var shiftChoices = [];
+  var shiftDD = makeDD($('shift-button'), $('shift-list'), function (i) { popShift = shiftChoices[i]; });
+  var rateDD = makeDD($('rate-button'), $('rate-list'), function (i) { popRate = i; shiftOptions(); });
   var tzDD = makeDD($('shift-tz-button'), $('shift-tz-list'), function (i) { zone = ZONES[i]; refreshZone(); });
 
   function shiftOptions() {
-    shiftDD.set(SHIFTS.map(function (s, i) { return shiftText(i) + ' ' + zone.u; }), popShift, 'Select a shift schedule');
+    /* Rates of 15 days or a month take only 8-hour shifts; every other rate takes only the shorter ones. */
+    var full = popRate === 3 || popRate === 4;
+    shiftChoices = [];
+    SHIFTS.forEach(function (s, i) {
+      var is8 = (((s[1] - s[0]) + 1440) % 1440 || 1440) === 480;
+      if (popRate < 0 || is8 === full) shiftChoices.push(i);
+    });
+    if (shiftChoices.indexOf(popShift) < 0) popShift = -1;
+    shiftDD.set(shiftChoices.map(function (i) { return shiftText(i) + ' ' + zone.u; }), shiftChoices.indexOf(popShift), 'Select a shift schedule');
   }
   function refreshZone() {
     closeBubbles();
@@ -354,11 +363,68 @@
 
   /* ---------- Client popover (add and edit) ---------- */
   var pop = $('client-pop'), addBtn = $('client-add');
-  function syncEndMin() { $('client-end').min = $('client-start').value || '2022-01-01'; }
+  function isWeekend(ds) { var w = baseOfDate(ds).getUTCDay(); return w === 0 || w === 6; }
+  function baseOfDate(ds) { var p = ds.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+  /* Date picker for the client form: Saturdays and Sundays cannot be clicked (a native date input cannot do this). */
+  function makeDatePicker(id, getMin) {
+    var inp = $(id), btn = $(id + '-button'), dp = $(id + '-picker'), vy = 0, vm = 0;
+    function sync() {
+      btn.textContent = inp.value ? fmtDay(baseOfDate(inp.value).getTime(), { month: '2-digit', day: '2-digit', year: 'numeric' }) : 'mm/dd/yyyy';
+    }
+    function close() { dp.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    function nav(label, text, delta, disabled) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'dp-nav'; b.textContent = text; b.setAttribute('aria-label', label); b.disabled = disabled;
+      b.addEventListener('click', function () { vm += delta; if (vm < 0) { vm = 11; vy--; } if (vm > 11) { vm = 0; vy++; } render(); });
+      return b;
+    }
+    function render() {
+      var t = new Date(Date.now() + detected.m * 60000), todayStr = t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+      var lead = (new Date(Date.UTC(vy, vm, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(vy, vm + 1, 0)).getUTCDate(), idx = vy * 12 + vm, min = getMin();
+      dp.innerHTML = '';
+      var head = document.createElement('div'); head.className = 'dp-head';
+      var title = document.createElement('span'); title.className = 'dp-title'; title.textContent = fmtDay(Date.UTC(vy, vm, 1), { month: 'long', year: 'numeric' });
+      head.appendChild(nav('Previous month', '\u2039', -1, idx <= 2022 * 12));
+      head.appendChild(title);
+      head.appendChild(nav('Next month', '\u203A', 1, idx >= 2052 * 12));
+      dp.appendChild(head);
+      var grid = document.createElement('div'); grid.className = 'dp-grid';
+      ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].forEach(function (w) { var s = document.createElement('span'); s.className = 'dp-wd'; s.textContent = w; grid.appendChild(s); });
+      for (var i = 0; i < lead; i++) grid.appendChild(document.createElement('span'));
+      for (var d = 1; d <= days; d++) {
+        var ds = vy + '-' + pad(vm + 1) + '-' + pad(d), wk = isWeekend(ds);
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = d;
+        b.className = 'dp-day' + (ds === inp.value ? ' is-selected' : '') + (ds === todayStr ? ' is-today' : '');
+        b.disabled = wk || ds < min || ds > '2052-01-01';
+        b.setAttribute('aria-label', fmtDay(Date.UTC(vy, vm, d), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }));
+        (function (val) { b.addEventListener('click', function () {
+          inp.value = val; sync(); close(); btn.focus(); inp.dispatchEvent(new Event('input'));
+        }); })(ds);
+        grid.appendChild(b);
+      }
+      dp.appendChild(grid);
+    }
+    btn.addEventListener('click', function () {
+      if (!dp.hidden) { close(); return; }
+      var base = inp.value ? inp.value.split('-') : null, t = new Date(Date.now() + detected.m * 60000);
+      vy = base ? +base[0] : t.getUTCFullYear(); vm = base ? +base[1] - 1 : t.getUTCMonth();
+      render(); dp.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    });
+    dp.addEventListener('click', function (e) { e.stopPropagation(); }); /* the grid is rebuilt on every click */
+    document.addEventListener('click', function (e) { if (!dp.hidden && !btn.parentNode.contains(e.target)) close(); });
+    return { sync: sync, close: close, btn: btn };
+  }
+  var dpStart = makeDatePicker('client-start', function () { return '2022-01-01'; });
+  var dpEnd = makeDatePicker('client-end', function () { return $('client-start').value || '2022-01-01'; });
+  function syncEndMin() {
+    var s = $('client-start').value, e = $('client-end').value;
+    if (s && e && e < s) { $('client-end').value = ''; dpEnd.sync(); }
+  }
   $('client-start').addEventListener('input', syncEndMin);
   function syncOngoing() {
     var on = $('client-ongoing').checked;
-    $('client-end').hidden = on; $('client-end').required = !on;
+    $('client-end').parentNode.hidden = on;
     $('date-pair').classList.toggle('is-single', on);
     $('dates-label').textContent = on ? 'Start Date' : 'Start Date - End Date';
   }
@@ -373,9 +439,9 @@
     $('client-end').value = client ? client.end : '';
     $('client-ongoing').checked = !!(client && client.ongoing);
     syncOngoing();
-    syncEndMin();
-    $('client-start').setAttribute('aria-invalid', 'false');
-    $('client-end').setAttribute('aria-invalid', 'false');
+    dpStart.sync(); dpEnd.sync(); dpStart.close(); dpEnd.close();
+    $('client-start').setAttribute('aria-invalid', 'false'); dpStart.btn.setAttribute('aria-invalid', 'false');
+    $('client-end').setAttribute('aria-invalid', 'false'); dpEnd.btn.setAttribute('aria-invalid', 'false');
     popShift = client ? client.shift : -1;
     shiftOptions();
     $('client-error').hidden = true;
@@ -401,18 +467,19 @@
   pop.addEventListener('submit', function (e) {
     e.preventDefault();
     var name = $('client-name').value.trim(), s = $('client-start').value, en = $('client-end').value;
-    var ongoing = $('client-ongoing').checked, okS = validDate(s), okE = ongoing || (validDate(en) && okS && en >= s);
+    var ongoing = $('client-ongoing').checked, okS = validDate(s) && !isWeekend(s), okE = ongoing || (validDate(en) && !isWeekend(en) && okS && en >= s);
     if (ongoing) en = '';
     var ok = name !== '' && popShift > -1 && popRate > -1 && okS && okE;
     $('client-name').setAttribute('aria-invalid', name ? 'false' : 'true');
     $('client-start').setAttribute('aria-invalid', okS ? 'false' : 'true');
     $('client-end').setAttribute('aria-invalid', okE ? 'false' : 'true');
+    dpStart.btn.setAttribute('aria-invalid', okS ? 'false' : 'true'); dpEnd.btn.setAttribute('aria-invalid', okE ? 'false' : 'true');
     $('client-error').hidden = ok;
     if (!ok) return;
     if (editing !== null) {
       clients.forEach(function (c) {
         if (c.id !== editing) return;
-        if (c.rate !== popRate || c.start !== s || c.end !== en) c.moves = {};
+        if (c.rate !== popRate || c.start !== s || c.end !== en || c.shift !== popShift) c.moves = {};
         c.name = name; c.shift = popShift; c.rate = popRate; c.start = s; c.end = en; c.ongoing = ongoing;
       });
     } else {
@@ -442,17 +509,22 @@
   var ICON_CHECK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6L9 17l-5-5"></path></svg>';
   var ICON_X = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6L6 18M6 6l12 12"></path></svg>';
 
-  function endOf(c) { return c.end ? baseOf(c.end) : MAX_DATE; } /* no end date: still working with this client */
+  /* The start and end dates are dates in the user's own timezone, as entered. A shift is stored by the UTC day it starts on,
+     so shift that day back or forward until it matches the entered local date. */
+  function shiftDay(c) { return Math.floor((SHIFTS[c.shift][0] + detected.m) / 1440); }
+  function startOf(c) { return baseOf(c.start) - shiftDay(c) * DAY; }
+  function endOf(c) { return c.end ? baseOf(c.end) - shiftDay(c) * DAY : MAX_DATE; } /* no end date: still working with this client */
   function baseOf(str) { var p = str.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
   function periodOf(c, base) {
-    if (c.rate === 2) { var m = mondayOf(base); return { lo: m, hi: m + 6 * DAY }; }
-    if (c.rate === 3) { var sb = baseOf(c.start), lo = sb + Math.floor((base - sb) / (15 * DAY)) * 15 * DAY; return { lo: lo, hi: lo + 14 * DAY }; }
+    var sd = shiftDay(c) * DAY;
+    if (c.rate === 2) { var m = mondayOf(base + sd) - sd; return { lo: m, hi: m + 6 * DAY }; }
+    if (c.rate === 3) { var sb = startOf(c), lo = sb + Math.floor((base - sb) / (15 * DAY)) * 15 * DAY; return { lo: lo, hi: lo + 14 * DAY }; }
     return null;
   }
   /* Days (UTC Monday to Friday, as before) inside the client's start and end dates. */
   function eligible(c, lo, hi) {
-    var list = [], a = Math.max(lo, baseOf(c.start)), b = Math.min(hi, endOf(c));
-    for (var d = a; d <= b; d += DAY) { var w = new Date(d).getUTCDay(); if (w >= 1 && w <= 5) list.push(d); }
+    var list = [], sd = shiftDay(c) * DAY, a = Math.max(lo, startOf(c)), b = Math.min(hi, endOf(c));
+    for (var d = a; d <= b; d += DAY) { var w = new Date(d + sd).getUTCDay(); if (w >= 1 && w <= 5) list.push(d); }
     return list;
   }
   function periodOccs(c, p) {
@@ -460,9 +532,9 @@
     return eligible(c, p.lo, p.hi).slice(0, cap).map(function (o) { return { orig: o, base: c.moves[o] !== undefined ? c.moves[o] : o }; });
   }
   function occurrences(c, from, to) {
-    var out = [], seen = {}, a = Math.max(from, baseOf(c.start)), b = Math.min(to, endOf(c));
+    var out = [], seen = {}, sd = shiftDay(c) * DAY, a = Math.max(from, startOf(c)), b = Math.min(to, endOf(c));
     for (var d = a; d <= b; d += DAY) {
-      var w = new Date(d).getUTCDay(), p = periodOf(c, d);
+      var w = new Date(d + sd).getUTCDay(), p = periodOf(c, d);
       if (!p) { if (w >= 1 && w <= 5) out.push({ orig: d, base: d }); continue; }
       if (seen[p.lo]) continue;
       seen[p.lo] = true;
@@ -816,11 +888,15 @@
         el.style.left = (ev.lane / ev.lanes * 100) + '%';
         el.style.width = (100 / ev.lanes) + '%';
         if (ev.c) {
-          var cl = ev.c, oc = ev.o, st = stateOf(cl, oc.base, false) || {}, rated = cl.rate === 2 || cl.rate === 3;
+          var cl = ev.c, oc = ev.o, st = stateOf(cl, oc.base, false) || {}, rated = cl.rate === 2;
           el.className = 'cal-event is-client' + (cl.active ? '' : ' is-inactive') + (st.absent ? ' is-absent' : '') + (st.rest ? ' is-resting' : '');
           el.innerHTML = '<strong></strong><span></span>';
           el.firstChild.textContent = cl.name;
           el.lastChild.textContent = hm(ev.s) + ' – ' + hm(ev.e);
+          if (cl.rate === 3) {
+            var wn = Math.round((periodOf(cl, oc.base).lo - startOf(cl)) / (15 * DAY)) + 1, wr = wn % 100;
+            addReason(el, wn + ((wr >= 11 && wr <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][wn % 10] || 'th') + ' 15-day window');
+          }
           if (st.absent) addReason(el, 'Absent: ' + st.absent);
           if (st.rest) addReason(el, 'Rest: ' + st.rest);
           if (cl.active) {

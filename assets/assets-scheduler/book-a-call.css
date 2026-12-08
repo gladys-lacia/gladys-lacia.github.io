@@ -363,3 +363,8 @@ textarea {
 .date-pair.is-single { grid-template-columns: minmax(0, 1fr); }
 .date-pair input[type="date"] { min-width: 0; padding: 9px 6px 9px 8px; font-size: 0.8rem; }
 .date-pair input[type="date"]::-webkit-calendar-picker-indicator { margin: 0 0 0 2px; padding: 0; }
+
+/* Start/End date pickers: Saturdays and Sundays are disabled; the pickers are wider than their half-width buttons */
+.date-pair .dd-button { padding: 7px 24px 7px 8px; }
+.date-pair .dp { right: auto; min-width: 250px; }
+.date-pair .dd:last-child .dp { right: 0; left: auto; }

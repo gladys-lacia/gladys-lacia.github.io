@@ -150,8 +150,16 @@
           <div class="field">
             <span class="lbl" id="dates-label">Start Date - End Date</span>
             <div class="date-pair" id="date-pair">
-              <input id="client-start" type="date" min="2022-01-01" max="2052-01-01" aria-label="Start date" required />
-              <input id="client-end" type="date" min="2022-01-01" max="2052-01-01" aria-label="End date" required />
+              <div class="dd">
+                <input id="client-start" type="hidden" />
+                <button type="button" id="client-start-button" class="dd-button" aria-haspopup="dialog" aria-expanded="false" aria-label="Start date"></button>
+                <div id="client-start-picker" class="dp" role="dialog" aria-label="Choose a start date" hidden></div>
+              </div>
+              <div class="dd">
+                <input id="client-end" type="hidden" />
+                <button type="button" id="client-end-button" class="dd-button" aria-haspopup="dialog" aria-expanded="false" aria-label="End date"></button>
+                <div id="client-end-picker" class="dp" role="dialog" aria-label="Choose an end date" hidden></div>
+              </div>
             </div>
           </div>
           <div class="field">
