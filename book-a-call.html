@@ -98,6 +98,9 @@
     </footer>
   </main>
 
+  <a class="shift-fab pub-fab" id="public-link" href="book-a-call.html#shift-schedule" target="_blank" rel="noopener" aria-label="Open the public shift schedule" title="Public shift schedule">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+  </a>
   <a class="shift-fab" id="shift-link" href="book-a-call.html#shift" target="_blank" rel="noopener" aria-label="Open the private shift schedule" title="Private shift schedule">
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18"></path></svg>
   </a>
@@ -243,6 +246,39 @@
             <button type="submit" id="confirm-ok" class="button-set-1" disabled>Confirm</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+  <!-- Public shift schedule (book-a-call.html#shift-schedule): the week calendar, view only -->
+  <div id="public-page" class="pub-page" hidden>
+    <div class="pub-top">
+      <button type="button" id="pub-cal-today" class="cal-nav cal-today">Today</button>
+      <p class="pub-tz">Times shown in <strong id="pub-tz-name"></strong> (<span id="pub-tz-offset"></span>)</p>
+    </div>
+    <div class="pub-mid">
+      <span class="week-no" id="pub-week-no">Week 1</span>
+      <div class="pub-pick">
+        <span id="pub-tz-label">Preview another timezone</span>
+        <div class="dd">
+          <button type="button" id="pub-tz-button" class="dd-button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="pub-tz-label pub-tz-button"></button>
+          <ul id="pub-tz-list" class="dd-list" role="listbox" aria-labelledby="pub-tz-label" hidden></ul>
+        </div>
+      </div>
+    </div>
+    <div class="cal-scroll" id="pub-cal-scroll">
+      <div class="cal-inner">
+        <div class="cal-head">
+          <button type="button" id="pub-cal-prev" class="cal-nav" aria-label="Previous week">&lsaquo;</button>
+          <div></div>
+          <div class="cal-heads" id="pub-cal-heads"></div>
+          <button type="button" id="pub-cal-next" class="cal-nav" aria-label="Next week">&rsaquo;</button>
+        </div>
+        <div class="cal-body">
+          <div></div>
+          <div id="pub-cal-gutter"></div>
+          <div class="cal-grid" id="pub-cal-grid"></div>
+          <div></div>
+        </div>
       </div>
     </div>
   </div>

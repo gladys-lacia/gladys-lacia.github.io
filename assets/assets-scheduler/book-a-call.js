@@ -262,6 +262,7 @@
   var zone = detected;     /* the calendar's preview timezone */
   var popZone = detected;  /* the client form's own timezone */
   var loggedIn = false;
+  var pre = ''; /* element id prefix of the calendar being drawn: '' for the private page, 'pub-' for the public view */
   var weekStart = mondayOf(Date.now()); /* the Worker's date, UTC+0 */
 
   var $ = function (id) { return document.getElementById(id); };
@@ -319,6 +320,7 @@
   var rateDD = makeDD($('rate-button'), $('rate-list'), function (i) { popRate = i; shiftOptions(); });
   var ptzDD = makeDD($('client-tz-button'), $('client-tz-list'), function (i) { popZone = ZONES[i]; shiftOptions(); });
   function zoneTexts() { return ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }); }
+  var pubDD = makeDD($('pub-tz-button'), $('pub-tz-list'), function (i) { zone = ZONES[i]; refreshZone(); });
   var tzDD = makeDD($('shift-tz-button'), $('shift-tz-list'), function (i) { zone = ZONES[i]; refreshZone(); });
 
   function shiftOptions() {
@@ -362,6 +364,8 @@
     closeBubbles();
     $('shift-tz-name').textContent = zone.n;
     $('shift-tz-offset').textContent = zone.u;
+    $('pub-tz-name').textContent = zone.n;
+    $('pub-tz-offset').textContent = zone.u;
     renderCal();
   }
 
@@ -910,7 +914,7 @@
   }
 
   function renderCal() {
-    var heads = $('cal-heads'), grid = $('cal-grid'), gutter = $('cal-gutter');
+    var isPub = pre === 'pub-', heads = $(pre + 'cal-heads'), grid = $(pre + 'cal-grid'), gutter = $(pre + 'cal-gutter');
     heads.innerHTML = ''; grid.innerHTML = '';
     if (!gutter.firstChild) {
       for (var h = 0; h < 24; h++) { var g = document.createElement('div'); g.className = 'cal-hour'; g.textContent = hm(h * 60).replace(':00', ''); gutter.appendChild(g); }
@@ -935,6 +939,7 @@
     }
     /* Each active client's shift starts on UTC Monday to Friday; place it in the shown timezone. */
     clients.forEach(function (c) {
+      if (isPub && !c.active) return;
       var sh = SHIFTS[c.shift], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
       occurrences(c, weekStart - 2 * DAY, weekStart + 8 * DAY).forEach(function (o) {
         var s0 = o.base + (sh[0] + zone.m) * 60000;
@@ -956,7 +961,12 @@
         el.style.height = hPx + 'px';
         el.style.left = (ev.lane / ev.lanes * 100) + '%';
         el.style.width = (100 / ev.lanes) + '%';
-        if (ev.c) {
+        if (isPub) { /* public view: busy time only, with no names or buttons */
+          el.className = 'cal-event is-client';
+          el.innerHTML = '<strong></strong><span></span>';
+          el.firstChild.textContent = 'Busy';
+          el.lastChild.textContent = hm(ev.s) + ' – ' + hm(ev.e);
+        } else if (ev.c) {
           var cl = ev.c, oc = ev.o, st = stateOf(cl, oc.base, false) || {}, rated = cl.rate === 2;
           el.className = 'cal-event is-client' + (cl.active ? '' : ' is-inactive') + (st.absent ? ' is-absent' : '') + (st.rest ? ' is-resting' : '');
           el.innerHTML = '<strong></strong><span></span>';
@@ -1034,13 +1044,16 @@
       line.style.top = ((nowShift - today) / 3600000 * HOUR_PX) + 'px';
       grid.children[ti].appendChild(line);
     }
-    $('week-no').textContent = 'Week ' + weekNo(weekStart);
-    $('cal-prev').disabled = weekStart <= mondayOf(MIN_DATE);
-    $('cal-next').disabled = weekStart >= mondayOf(MAX_DATE);
+    $(pre + 'week-no').textContent = 'Week ' + weekNo(weekStart);
+    $(pre + 'cal-prev').disabled = weekStart <= mondayOf(MIN_DATE);
+    $(pre + 'cal-next').disabled = weekStart >= mondayOf(MAX_DATE);
   }
   $('cal-prev').addEventListener('click', function () { weekStart -= 7 * DAY; renderCal(); });
   $('cal-next').addEventListener('click', function () { weekStart += 7 * DAY; renderCal(); });
   $('cal-today').addEventListener('click', function () { weekStart = mondayOf(Date.now()); renderCal(); });
+  $('pub-cal-prev').addEventListener('click', function () { weekStart -= 7 * DAY; renderCal(); });
+  $('pub-cal-next').addEventListener('click', function () { weekStart += 7 * DAY; renderCal(); });
+  $('pub-cal-today').addEventListener('click', function () { weekStart = mondayOf(Date.now()); renderCal(); });
 
   /* ---------- Login and routing ---------- */
   $('login-form').addEventListener('submit', function (e) {
@@ -1066,17 +1079,22 @@
     $('login-user').focus();
   });
 
-  setInterval(function () { if (loggedIn) renderCal(); }, 60000);
+  setInterval(function () { if (loggedIn || pre) renderCal(); }, 60000);
 
   function route() {
-    var on = location.hash === '#shift';
+    var priv = location.hash === '#shift', pub = location.hash === '#shift-schedule', on = priv || pub;
     document.querySelector('main.document').hidden = on;
     $('shift-link').hidden = on;
-    $('shift-page').hidden = !on;
-    document.title = on ? 'Gladys Lacia : Private Shift Schedule' : TITLE;
-    if (on && !loggedIn) $('login-user').focus();
+    $('public-link').hidden = on;
+    $('shift-page').hidden = !priv;
+    $('public-page').hidden = !pub;
+    pre = pub ? 'pub-' : '';
+    document.title = priv ? 'Gladys Lacia : Private Shift Schedule' : pub ? 'Gladys Lacia : Shift Schedule' : TITLE;
+    if (priv && !loggedIn) $('login-user').focus();
+    if (pub) { refreshZone(); $('pub-cal-scroll').scrollTop = 7 * HOUR_PX; }
   }
   tzDD.set(ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }), ZONES.indexOf(zone));
+  pubDD.set(zoneTexts(), ZONES.indexOf(zone));
   window.addEventListener('hashchange', route);
   route();
 })();

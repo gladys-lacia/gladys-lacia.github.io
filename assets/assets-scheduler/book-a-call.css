@@ -376,3 +376,16 @@ textarea {
 
 /* Required fields in the client popup */
 .req::after { content: " *"; color: #C62828; }
+
+/* ===== Public shift schedule (book-a-call.html#shift-schedule) ===== */
+.pub-fab { right: 70px; }
+.pub-page { display: flex; flex-direction: column; gap: 12px; height: 100vh; height: 100dvh; padding: 16px 20px; }
+.pub-top, .pub-mid { display: flex; justify-content: space-between; gap: 12px; }
+.pub-top { align-items: center; }
+.pub-tz { margin: 0; font-size: 0.95rem; text-align: right; }
+.pub-mid { align-items: flex-end; }
+.pub-pick { display: flex; flex-direction: column; gap: 4px; width: 300px; max-width: 100%; font-size: 0.85rem; }
+@media (max-width: 800px) {
+  .pub-page { padding: 12px; }
+  .pub-pick { width: 60%; }
+}
