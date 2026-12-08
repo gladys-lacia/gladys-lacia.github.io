@@ -190,6 +190,22 @@
     if (!e.target.closest('.dd')) openList(false);
   });
 
+  /* WhatsApp country code: picked from the detected timezone (UTC-10 to UTC-5: +1, UTC+0: +44, UTC+8 and above: +61).
+     MOCK: the detected timezone comes from the browser. The number must be exactly 10 digits for +1 and +44, and 9 for +61. */
+  var DIGITS = { '+1': 10, '+44': 10, '+61': 9 };
+  var cc = $('country-code'), wa = $('whatsapp');
+  function applyCode() {
+    var n = DIGITS[cc.value];
+    wa.maxLength = n; wa.pattern = '\\d{' + n + '}'; wa.placeholder = n + ' digits';
+    wa.value = wa.value.replace(/\D/g, '').slice(0, n);
+    wa.setAttribute('aria-invalid', 'false');
+    $('whatsapp-error').textContent = 'Enter exactly ' + n + ' digits.'; $('whatsapp-error').hidden = true;
+  }
+  cc.value = detected.m < 0 ? '+1' : detected.m === 0 ? '+44' : '+61';
+  cc.addEventListener('change', applyCode);
+  wa.addEventListener('input', function () { wa.value = wa.value.replace(/\D/g, '').slice(0, DIGITS[cc.value]); });
+  applyCode();
+
   /* Form */
   $('booking-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -200,6 +216,7 @@
       if (!valid && ok) { el.focus(); }
       ok = ok && valid;
     });
+    $('whatsapp-error').hidden = $('whatsapp').getAttribute('aria-invalid') !== 'true';
     var goals = form.querySelectorAll('input[name="goal"]:checked');
     $('goal-error').hidden = goals.length > 0;
     if (!goals.length && ok) { form.querySelector('input[name="goal"]').focus(); }

@@ -389,3 +389,9 @@ textarea {
   .pub-page { padding: 12px; }
   .pub-pick { width: 60%; }
 }
+
+/* WhatsApp number: country code dropdown to the left of the input */
+.phone-row { display: flex; gap: 8px; }
+.phone-row select { width: auto; flex: 0 0 auto; padding: 9px 8px; }
+.phone-row input { flex: 1 1 auto; min-width: 0; }
+select[aria-invalid="true"] { border-color: #C62828; }

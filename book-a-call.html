@@ -71,7 +71,15 @@
           </div>
           <div class="field">
             <label for="whatsapp">WhatsApp number</label>
-            <input id="whatsapp" name="whatsapp" type="tel" autocomplete="tel" placeholder="+63 900 000 0000" required />
+            <div class="phone-row">
+              <select id="country-code" name="countryCode" aria-label="Country code">
+                <option value="+1">+1</option>
+                <option value="+44">+44</option>
+                <option value="+61">+61</option>
+              </select>
+              <input id="whatsapp" name="whatsapp" type="tel" inputmode="numeric" autocomplete="tel-national" aria-describedby="whatsapp-error" required />
+            </div>
+            <p class="error" id="whatsapp-error" role="alert" hidden></p>
           </div>
         </div>
         <fieldset class="field goals" aria-describedby="goal-error">
