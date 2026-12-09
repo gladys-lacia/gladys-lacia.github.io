@@ -317,13 +317,14 @@
   /* ---------- Saved data (D1, through the Worker) and the login session (localStorage) ---------- */
   var SESSION_KEY = 'bac-shift-session-v1';
   var dataVersion = 0, dataReady = false, lastSaved = '', saveTimer = null, pushing = false;
+  var CAL_DAYS = 60, syncSig = '', syncing = false, syncQueued = false;
   function serialize() {
     return JSON.stringify({ clients: clients, seq: seq, items: items, itemSeq: itemSeq },
       function (k, v) { return k === '_m' ? undefined : v; }); /* _m is a cache that is rebuilt */
   }
   function resetData() {
     clearTimeout(saveTimer); clients = []; items = []; seq = 0; itemSeq = 0;
-    dataVersion = 0; dataReady = false; lastSaved = '';
+    dataVersion = 0; dataReady = false; lastSaved = ''; syncSig = '';
   }
   function sessionExpired() {
     loggedIn = false; token = ''; storeSession(null); resetData();
@@ -348,7 +349,7 @@
       resetData();
       if (res.data) applyData(res.data);
       dataVersion = res.version || 0; dataReady = true; lastSaved = serialize();
-      renderTabs(); renderCal();
+      renderTabs(); renderCal(); syncCalendar();
     }).catch(function () {});
   }
   function saveData() {
@@ -369,12 +370,56 @@
       return r.json().then(function (d) { return { status: r.status, d: d }; });
     }).then(function (res) {
       pushing = false;
-      if (res.status === 200 && res.d.ok) { dataVersion = res.d.version; lastSaved = body; saveData(); }
+      if (res.status === 200 && res.d.ok) { dataVersion = res.d.version; lastSaved = body; saveData(); syncCalendar(); }
       else if (res.status === 401) { sessionExpired(); }
       else if (res.status === 409) { loadData(); } /* another browser saved newer data: load it */
       else { saveTimer = setTimeout(pushData, 5000); }
     }).catch(function () { pushing = false; saveTimer = setTimeout(pushData, 5000); });
   }
+  /* ---------- Google Calendar sync of the time blocks (onbizgladyslacia@gmail.com) ----------
+     Every active client's block from today (UTC) through the next 60 days becomes a calendar event.
+     Blocks marked Absent or Rest are left out, so they are removed from the calendar. */
+  function blockTitle(c, ctz) { return c.name + ' (' + ctz.u + ') ' + RATES[c.rate]; } /* [Client name](timezone)[Rate Option] */
+  function blockList(from, to) {
+    var out = [];
+    clients.forEach(function (c) {
+      if (!c.active) return;
+      var sh = SHIFTS[c.shift], dur = ((sh[1] - sh[0]) + 1440) % 1440 || 1440;
+      var ctz = ZONES.filter(function (z) { return z.m === (c.tz !== undefined ? c.tz : detected.m); })[0] || detected;
+      occurrences(c, from - 2 * DAY, to).forEach(function (o) {
+        var st = stateOf(c, o.base, false) || {};
+        if (st.absent || st.rest) return;
+        var s0 = o.base + sh[0] * 60000, e0 = s0 + dur * 60000;
+        if (e0 <= from || s0 >= to) return;
+        out.push({ key: c.id + '-' + o.orig, startMs: s0, endMs: e0, title: blockTitle(c, ctz) });
+      });
+    });
+    out.sort(function (a, b) { return a.startMs - b.startMs || (a.key < b.key ? -1 : 1); });
+    return out;
+  }
+  function syncCalendar() {
+    if (!dataReady || !token) return; /* never before the saved data has loaded */
+    var now = Date.now(), from = now - (((now % DAY) + DAY) % DAY);
+    var blocks = blockList(from, from + CAL_DAYS * DAY), sig = JSON.stringify([from, blocks]);
+    if (sig === syncSig) return;
+    if (syncing) { syncQueued = true; return; }
+    syncing = true;
+    fetch(API + '/api/calendar-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ fromMs: from, blocks: blocks })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { status: r.status, d: d }; });
+    }).then(function (res) {
+      syncing = false;
+      if (res.status === 401) { sessionExpired(); return; }
+      var done = res.status === 200 && res.d.ok;
+      if (done && res.d.complete) syncSig = sig;
+      /* unfinished (large first sync) or changed while syncing: go again; a failure is retried by the 1-minute timer */
+      if (syncQueued || (done && !res.d.complete)) { syncQueued = false; setTimeout(syncCalendar, 1000); }
+    }).catch(function () { syncing = false; });
+  }
+
   /* The public schedule shows busy time only. */
   function loadPublic() {
     fetch(API + '/api/shift-public').then(function (r) { return r.json(); }).then(function (d) {
@@ -1265,7 +1310,7 @@
     $('login-user').focus();
   });
 
-  setInterval(function () { if (loggedIn || pre) renderCal(); }, 60000);
+  setInterval(function () { if (loggedIn || pre) renderCal(); if (loggedIn) syncCalendar(); }, 60000);
 
   function route() {
     var priv = location.hash === '#shift', pub = location.hash === '#shift-schedule', on = priv || pub;
