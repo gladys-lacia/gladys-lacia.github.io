@@ -264,6 +264,7 @@
     }).catch(function () {});
   }
   loadBooked();
+  setInterval(loadBooked, 120000); /* pick up calendar changes while the page stays open */
 })();
 
 /* Private shift schedule (book-a-call.html#shift).
