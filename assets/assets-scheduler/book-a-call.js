@@ -299,13 +299,10 @@
     [1350, 390], [1380, 180], [1380, 420], [1410, 450], [15, 495], [60, 540], [780, 1020], [840, 1080], [900, 1140]
   ];
 
-  /* MOCK: seed clients so the layout is visible. */
+  /* Clients are saved in this browser (localStorage); see loadData() below. */
   var RATES = ['Hourly', 'Daily - 4 hours', 'Weekly - 16 hours', 'Every 15 days - 80 hours full time', 'Monthly - 173.33 hours full time'];
-  var clients = [
-    { id: 1, name: 'Sample Client A', shift: 14, active: true, rate: 1, start: '2026-12-01', end: '2027-01-31', moves: {}, state: {} },
-    { id: 2, name: 'Sample Client B', shift: 6, active: true, rate: 2, start: '2026-12-01', end: '2027-01-31', moves: {}, state: {} }
-  ];
-  var seq = 2, editing = null, popShift = -1, popRate = -1, moving = null;
+  var clients = [];
+  var seq = 0, editing = null, popShift = -1, popRate = -1, moving = null;
 
   var browserMin = -new Date().getTimezoneOffset();
   var detected = ZONES.filter(function (z) { return z.m === browserMin; })[0] || ZONES[6];
@@ -316,6 +313,54 @@
   var weekStart = mondayOf(Date.now()); /* the Worker's date, UTC+0 */
 
   var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- Local storage: clients, events and sleep, plus the login session ---------- */
+  var STORE_KEY = 'bac-shift-data-v1', SESSION_KEY = 'bac-shift-session-v1';
+  function saveData() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ clients: clients, seq: seq, items: items, itemSeq: itemSeq },
+        function (k, v) { return k === '_m' ? undefined : v; })); /* _m is a cache that is rebuilt */
+    } catch (e) {}
+  }
+  function loadData() {
+    try {
+      var d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (!d || !Array.isArray(d.clients) || !Array.isArray(d.items)) return;
+      clients = d.clients.filter(function (c) {
+        return c && typeof c.name === 'string' && SHIFTS[c.shift] && RATES[c.rate] && validDate(c.start);
+      }).map(function (c) { c.moves = c.moves || {}; c.state = c.state || {}; return c; });
+      items = d.items.filter(function (it) { return it && isFinite(it.s) && isFinite(it.e) && (it.type === 'sleep' || it.type === 'event'); });
+      seq = Number(d.seq) || 0; itemSeq = Number(d.itemSeq) || 0;
+    } catch (e) {}
+  }
+  function tokenExp(t) {
+    try {
+      var p = String(t).split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      while (p.length % 4) p += '=';
+      return JSON.parse(atob(p)).exp || 0;
+    } catch (e) { return 0; }
+  }
+  function storeSession(t, user) {
+    try {
+      if (t) localStorage.setItem(SESSION_KEY, JSON.stringify({ token: t, user: user })); else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+  /* A refresh keeps you logged in until the session token expires (12 hours). */
+  function restoreSession() {
+    try {
+      var st = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+      if (!st || !st.token || tokenExp(st.token) <= Date.now()) { storeSession(null); return; }
+      token = st.token; loggedIn = true;
+      $('side-user').textContent = st.user || '';
+      $('shift-login').hidden = true; $('shift-dash').hidden = false;
+      renderTabs(); refreshZone();
+      fetch(API + '/api/login-status').then(function (r) { return r.json(); }).then(function (d) {
+        if (!d.multiple) return; /* more than one user exists: end the session and disable the login */
+        loggedIn = false; token = ''; storeSession(null);
+        $('shift-dash').hidden = true; $('shift-login').hidden = false; lockLogin();
+      }).catch(function () {});
+    } catch (e) {}
+  }
 
   /* Activity log: the Worker records it in tab2-shift-schedule, only for the user gladyslacia. */
   function logAct(event, detail) {
@@ -977,6 +1022,7 @@
   }
 
   function renderCal() {
+    if (pre !== 'pub-') saveData();
     var isPub = pre === 'pub-', heads = $(pre + 'cal-heads'), grid = $(pre + 'cal-grid'), gutter = $(pre + 'cal-gutter');
     heads.innerHTML = ''; grid.innerHTML = '';
     if (!gutter.firstChild) {
@@ -1148,7 +1194,7 @@
       $('login-error').textContent = LOGIN_ERR;
       $('login-error').hidden = ok;
       if (!ok) { u.focus(); return; }
-      token = res.d.token; loggedIn = true; p.value = '';
+      token = res.d.token; loggedIn = true; p.value = ''; storeSession(token, u.value.trim());
       $('side-user').textContent = u.value.trim();
       $('shift-login').hidden = true; $('shift-dash').hidden = false;
       renderTabs(); refreshZone();
@@ -1160,7 +1206,7 @@
 
   $('logout').addEventListener('click', function () {
     loggedIn = false;
-    logAct('Log out', ''); token = '';
+    logAct('Log out', ''); token = ''; storeSession(null);
     closePop(); closeAsk(); closeBubbles(); moving = null;
     $('shift-dash').hidden = true; $('shift-login').hidden = false;
     $('login-user').value = ''; $('login-pass').value = '';
@@ -1186,6 +1232,9 @@
   }
   tzDD.set(ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }), ZONES.indexOf(zone));
   pubDD.set(zoneTexts(), ZONES.indexOf(zone));
+  loadData();
+  restoreSession();
   window.addEventListener('hashchange', route);
   route();
+  if (loggedIn) $('cal-scroll').scrollTop = 7 * HOUR_PX;
 })();
