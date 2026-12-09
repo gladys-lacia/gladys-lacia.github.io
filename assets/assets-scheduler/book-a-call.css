@@ -395,3 +395,6 @@ textarea {
 .phone-row select { width: auto; flex: 0 0 auto; padding: 9px 8px; }
 .phone-row input { flex: 1 1 auto; min-width: 0; }
 select[aria-invalid="true"] { border-color: #C62828; }
+
+/* Login fields disabled when more than one user exists */
+input[disabled] { opacity: 0.5; cursor: not-allowed; }

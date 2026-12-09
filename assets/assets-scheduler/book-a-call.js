@@ -44,6 +44,8 @@
   var slots = [];
   var chosenDay = null;
   var chosenSlot = null;
+  var API = 'https://book-a-call-html.2022gladyslacia.workers.dev';
+  var serverStarts = []; /* slot start times (UTC ms) booked, from the Worker (D1) */
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -71,10 +73,9 @@
   }
 
   function mockBookings() {
-    /* Two pretend bookings so the "taken" state is visible. */
+    /* Slots already booked, from the Worker (D1). */
     bookedStarts = {};
-    if (slots[1]) bookedStarts[slots[1]] = true;
-    if (slots[4]) bookedStarts[slots[4]] = true;
+    serverStarts.forEach(function (ms) { bookedStarts[ms] = true; });
   }
 
   function groupByDay() {
@@ -222,15 +223,47 @@
     if (!goals.length && ok) { form.querySelector('input[name="goal"]').focus(); }
     if (!ok || !goals.length) return;
 
-    $('confirm-text').textContent = 'Thank you, ' + $('first-name').value.trim() + '. Your call is set for ' +
-      $('chosen').textContent + '. A calendar invitation and an email confirmation with the Google Meet link will be sent to ' +
-      $('email').value.trim() + '.';
-    $('details').hidden = true;
-    $('confirmation').hidden = false;
-    $('confirmation').scrollIntoView({ block: 'center' });
+    var btn = form.querySelector('button[type="submit"]'), btnLabel = btn.textContent, bookErr = $('book-error');
+    var startMs = chosenSlot;
+    btn.disabled = true; btn.textContent = 'Booking...'; bookErr.hidden = true;
+    fetch(API + '/api/book', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        firstName: $('first-name').value.trim(),
+        lastName: $('last-name').value.trim(),
+        email: $('email').value.trim(),
+        countryCode: $('country-code').value,
+        whatsapp: $('whatsapp').value,
+        goals: Array.prototype.map.call(goals, function (g) { return g.value; }),
+        startMs: startMs,
+        endMs: startMs + SLOT_MIN * 60000,
+        chosen: $('chosen').textContent
+      })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, d: d }; });
+    }).then(function (res) {
+      if (!res.ok || !res.d.ok) { throw new Error(res.d.error || 'Booking failed.'); }
+      serverStarts.push(startMs); mockBookings();
+      $('confirm-text').textContent = 'Thank you, ' + $('first-name').value.trim() + '. Your call is set for ' +
+        $('chosen').textContent + '. A calendar invitation and an email confirmation with the Google Meet link will be sent to ' +
+        $('email').value.trim() + '.';
+      $('details').hidden = true;
+      $('confirmation').hidden = false;
+      $('confirmation').scrollIntoView({ block: 'center' });
+    }).catch(function (err) {
+      bookErr.textContent = err.message; bookErr.hidden = false;
+      loadBooked();
+    }).then(function () { btn.disabled = false; btn.textContent = btnLabel; });
   });
 
   setZone(detected);
+  function loadBooked() {
+    fetch(API + '/api/booked').then(function (r) { return r.json(); }).then(function (d) {
+      serverStarts = d.starts || []; mockBookings(); renderDays();
+    }).catch(function () {});
+  }
+  loadBooked();
 })();
 
 /* Private shift schedule (book-a-call.html#shift).
@@ -239,7 +272,7 @@
 (function () {
   'use strict';
 
-  var MOCK_USER = 'user-admin', MOCK_PASS = 'adminpass';
+  var API = 'https://book-a-call-html.2022gladyslacia.workers.dev', token = '';
   var DAY = 86400000, HOUR_PX = 48, MAX_HOURS = 12;
   var MIN_DATE = Date.UTC(2022, 0, 1), MAX_DATE = Date.UTC(2052, 0, 1);
   var TITLE = document.title;
@@ -283,6 +316,16 @@
   var weekStart = mondayOf(Date.now()); /* the Worker's date, UTC+0 */
 
   var $ = function (id) { return document.getElementById(id); };
+
+  /* Activity log: the Worker records it in tab2-shift-schedule, only for the user gladyslacia. */
+  function logAct(event, detail) {
+    if (!token) return;
+    fetch(API + '/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ event: event, detail: detail || '' })
+    }).catch(function () {});
+  }
 
   function mondayOf(ms) {
     var d = new Date(ms), day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -551,6 +594,7 @@
     } else {
       clients.splice(lastActive() + 1, 0, { id: ++seq, name: name, shift: popShift, rate: popRate, start: s, end: en, ongoing: ongoing, tz: popZone.m, active: true, moves: {}, state: {} });
     }
+    logAct(editing !== null ? 'Edit client' : 'Add client', name + ' | ' + RATES[popRate] + ' | ' + s + (en ? ' to ' + en : ' (ongoing)') + ' | ' + shiftText(popShift, popZone) + ' ' + popZone.u);
     closePop(); renderTabs(); renderCal();
   });
 
@@ -635,6 +679,7 @@
     return eligible(c, p.lo, p.hi).filter(function (d) { return taken.indexOf(d) < 0; });
   }
   function moveBlock(c, o, to) {
+    logAct('Move block', c.name + ' | ' + fmtDay(o.base, { month: 'short', day: 'numeric', year: 'numeric' }) + ' -> ' + fmtDay(to, { month: 'short', day: 'numeric', year: 'numeric' }));
     if (to === o.orig) delete c.moves[o.orig]; else c.moves[o.orig] = to;
     if (c.state[o.base]) { c.state[to] = c.state[o.base]; delete c.state[o.base]; }
     moving = null; renderCal();
@@ -662,11 +707,11 @@
       var st = button('tab-status', 'Status of ' + c.name + ': ' + (c.active ? 'Active' : 'Inactive'), c.active ? 'Active' : 'Inactive', function () {
         if (c.active) {
           ask('Type INACTIVE to confirm.', 'INACTIVE', function () {
-            clients.splice(clients.indexOf(c), 1); clients.push(c); c.active = false; renderTabs(); renderCal();
+            logAct('Set client inactive', c.name); clients.splice(clients.indexOf(c), 1); clients.push(c); c.active = false; renderTabs(); renderCal();
           });
         } else {
           ask('Type "I am currently working with this client." to confirm.', 'I am currently working with this client.', function () {
-            clients.splice(clients.indexOf(c), 1); c.active = true; clients.splice(lastActive(c) + 1, 0, c); renderTabs(); renderCal();
+            logAct('Set client active', c.name); clients.splice(clients.indexOf(c), 1); c.active = true; clients.splice(lastActive(c) + 1, 0, c); renderTabs(); renderCal();
           });
         }
       });
@@ -675,7 +720,7 @@
       if (c.active) {
         li.appendChild(button('icon-btn tab-icon tab-del', 'Delete: ' + c.name, ICON_DEL, function () {
           ask('Type DELETE to confirm.', 'DELETE', function () {
-            clients.splice(clients.indexOf(c), 1); renderTabs(); renderCal();
+            logAct('Delete client', c.name); clients.splice(clients.indexOf(c), 1); renderTabs(); renderCal();
           });
         }));
         li.appendChild(button('icon-btn tab-icon tab-edit', 'Edit: ' + c.name, ICON_EDIT, function () { openPop(c); }));
@@ -866,6 +911,7 @@
       S.err.textContent = msg; S.err.hidden = !msg;
       if (msg) return;
       var s0 = toUtc(d, S.from * 15), e0 = s0 + S.dur * 60000;
+      logAct((S.editing !== null ? 'Edit ' : 'Add ') + k, nm + ' | ' + d + ' ' + hm(S.from * 15) + ' - ' + hm(S.from * 15 + S.dur) + ' ' + zone.u);
       if (S.editing !== null) {
         items.forEach(function (it) { if (it.id === S.editing) { it.name = nm; it.s = s0; it.e = e0; } });
       } else {
@@ -1005,19 +1051,19 @@
             }
             if (st.rest) {
               el.appendChild(button('icon-btn blk-btn blk-rest', 'Do Not Disturb: ' + cl.name, ICON_DND, function () {
-                ask('Type UNREST to confirm.', 'UNREST', function () { delete stateOf(cl, oc.base, true).rest; renderCal(); });
+                ask('Type UNREST to confirm.', 'UNREST', function () { logAct('Unrest', cl.name); delete stateOf(cl, oc.base, true).rest; renderCal(); });
               }));
             } else {
               if (!st.absent) el.appendChild(button('icon-btn blk-btn blk-rest', 'Rest: ' + cl.name, ICON_REST, function () {
-                ask('Enter the reason for resting.', '', function (r) { stateOf(cl, oc.base, true).rest = r; moving = null; renderCal(); }, { reason: true });
+                ask('Enter the reason for resting.', '', function (r) { logAct('Rest', cl.name + ' | ' + r); stateOf(cl, oc.base, true).rest = r; moving = null; renderCal(); }, { reason: true });
               }));
               if (st.absent) {
                 el.appendChild(button('icon-btn blk-btn blk-att', 'Absent, mark present: ' + cl.name, ICON_X, function () {
-                  ask('Type PRESENT to confirm.', 'PRESENT', function () { delete stateOf(cl, oc.base, true).absent; renderCal(); });
+                  ask('Type PRESENT to confirm.', 'PRESENT', function () { logAct('Present', cl.name); delete stateOf(cl, oc.base, true).absent; renderCal(); });
                 }));
               } else {
                 el.appendChild(button('icon-btn blk-btn blk-att', 'Present, mark absent: ' + cl.name, ICON_CHECK, function () {
-                  ask('Type ABSENT to confirm.', 'ABSENT', function (r) { stateOf(cl, oc.base, true).absent = r; moving = null; renderCal(); }, { reason: true });
+                  ask('Type ABSENT to confirm.', 'ABSENT', function (r) { logAct('Absent', cl.name + ' | ' + r); stateOf(cl, oc.base, true).absent = r; moving = null; renderCal(); }, { reason: true });
                 }));
               }
             }
@@ -1035,7 +1081,7 @@
           el.appendChild(button('icon-btn blk-btn blk-del', 'Delete: ' + label, ICON_DEL, function () {
             var word = sleep ? 'DELETE SLEEP' : 'DELETE EVENT';
             ask('Type ' + word + ' to confirm.', word, function () {
-              items = items.filter(function (x) { return x.id !== it.id; }); renderCal();
+              logAct('Delete ' + (sleep ? 'sleep' : 'event'), label); items = items.filter(function (x) { return x.id !== it.id; }); renderCal();
             });
           }));
           el.appendChild(button('icon-btn blk-btn blk-edit', 'Edit: ' + label, ICON_EDIT, function () { openBubble(it.type, it); }));
@@ -1073,21 +1119,48 @@
   $('pub-cal-today').addEventListener('click', function () { weekStart = mondayOf(Date.now()); renderCal(); });
 
   /* ---------- Login and routing ---------- */
+  var LOGIN_ERR = $('login-error').textContent;
+  function lockLogin() {
+    $('login-user').disabled = true; $('login-pass').disabled = true;
+    $('login-form').querySelector('button[type="submit"]').disabled = true;
+    $('login-error').textContent = 'Login is disabled.'; $('login-error').hidden = false;
+  }
+  /* More than one user in the credentials table: the username and password fields are disabled. */
+  function checkLogin() {
+    fetch(API + '/api/login-status').then(function (r) { return r.json(); }).then(function (d) {
+      if (d.multiple) lockLogin();
+    }).catch(function () {});
+  }
   $('login-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    var u = $('login-user'), p = $('login-pass'), ok = u.value.trim() === MOCK_USER && p.value === MOCK_PASS;
-    [u, p].forEach(function (el) { el.setAttribute('aria-invalid', ok ? 'false' : 'true'); });
-    $('login-error').hidden = ok;
-    if (!ok) { u.focus(); return; }
-    loggedIn = true; p.value = '';
-    $('side-user').textContent = u.value.trim();
-    $('shift-login').hidden = true; $('shift-dash').hidden = false;
-    renderTabs(); refreshZone();
-    $('cal-scroll').scrollTop = 7 * HOUR_PX;
+    var u = $('login-user'), p = $('login-pass');
+    if (u.disabled) return;
+    fetch(API + '/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u.value.trim(), password: p.value })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, d: d }; });
+    }).then(function (res) {
+      if (res.d.locked) { lockLogin(); return; }
+      var ok = res.ok && !!res.d.token;
+      [u, p].forEach(function (el) { el.setAttribute('aria-invalid', ok ? 'false' : 'true'); });
+      $('login-error').textContent = LOGIN_ERR;
+      $('login-error').hidden = ok;
+      if (!ok) { u.focus(); return; }
+      token = res.d.token; loggedIn = true; p.value = '';
+      $('side-user').textContent = u.value.trim();
+      $('shift-login').hidden = true; $('shift-dash').hidden = false;
+      renderTabs(); refreshZone();
+      $('cal-scroll').scrollTop = 7 * HOUR_PX;
+    }).catch(function () {
+      $('login-error').textContent = 'Could not reach the server.'; $('login-error').hidden = false;
+    });
   });
 
   $('logout').addEventListener('click', function () {
     loggedIn = false;
+    logAct('Log out', ''); token = '';
     closePop(); closeAsk(); closeBubbles(); moving = null;
     $('shift-dash').hidden = true; $('shift-login').hidden = false;
     $('login-user').value = ''; $('login-pass').value = '';
@@ -1108,6 +1181,7 @@
     pre = pub ? 'pub-' : '';
     document.title = priv ? 'Gladys Lacia : Private Shift Schedule' : pub ? 'Gladys Lacia : Shift Schedule' : TITLE;
     if (priv && !loggedIn) $('login-user').focus();
+    if (priv && !loggedIn) checkLogin();
     if (pub) { refreshZone(); $('pub-cal-scroll').scrollTop = 7 * HOUR_PX; }
   }
   tzDD.set(ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }), ZONES.indexOf(zone));
