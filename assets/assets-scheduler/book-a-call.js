@@ -299,7 +299,7 @@
     [1350, 390], [1380, 180], [1380, 420], [1410, 450], [15, 495], [60, 540], [780, 1020], [840, 1080], [900, 1140]
   ];
 
-  /* Clients are saved in this browser (localStorage); see loadData() below. */
+  /* Clients, events and sleep are saved in the Cloudflare D1 database; see loadData() below. */
   var RATES = ['Hourly', 'Daily - 4 hours', 'Weekly - 16 hours', 'Every 15 days - 80 hours full time', 'Monthly - 173.33 hours full time'];
   var clients = [];
   var seq = 0, editing = null, popShift = -1, popRate = -1, moving = null;
@@ -314,24 +314,75 @@
 
   var $ = function (id) { return document.getElementById(id); };
 
-  /* ---------- Local storage: clients, events and sleep, plus the login session ---------- */
-  var STORE_KEY = 'bac-shift-data-v1', SESSION_KEY = 'bac-shift-session-v1';
-  function saveData() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ clients: clients, seq: seq, items: items, itemSeq: itemSeq },
-        function (k, v) { return k === '_m' ? undefined : v; })); /* _m is a cache that is rebuilt */
-    } catch (e) {}
+  /* ---------- Saved data (D1, through the Worker) and the login session (localStorage) ---------- */
+  var SESSION_KEY = 'bac-shift-session-v1';
+  var dataVersion = 0, dataReady = false, lastSaved = '', saveTimer = null, pushing = false;
+  function serialize() {
+    return JSON.stringify({ clients: clients, seq: seq, items: items, itemSeq: itemSeq },
+      function (k, v) { return k === '_m' ? undefined : v; }); /* _m is a cache that is rebuilt */
   }
+  function resetData() {
+    clearTimeout(saveTimer); clients = []; items = []; seq = 0; itemSeq = 0;
+    dataVersion = 0; dataReady = false; lastSaved = '';
+  }
+  function sessionExpired() {
+    loggedIn = false; token = ''; storeSession(null); resetData();
+    closePop(); closeAsk(); closeBubbles(); moving = null;
+    $('shift-dash').hidden = true; $('shift-login').hidden = false;
+  }
+  function applyData(d) {
+    clients = (d.clients || []).filter(function (c) {
+      return c && typeof c.name === 'string' && SHIFTS[c.shift] && RATES[c.rate] && validDate(c.start);
+    }).map(function (c) { c.moves = c.moves || {}; c.state = c.state || {}; return c; });
+    items = (d.items || []).filter(function (it) { return it && isFinite(it.s) && isFinite(it.e) && (it.type === 'sleep' || it.type === 'event'); });
+    seq = Number(d.seq) || 0; itemSeq = Number(d.itemSeq) || 0;
+  }
+  /* Nothing is saved until the data has been loaded, so an empty page can never overwrite the saved data. */
   function loadData() {
-    try {
-      var d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-      if (!d || !Array.isArray(d.clients) || !Array.isArray(d.items)) return;
-      clients = d.clients.filter(function (c) {
-        return c && typeof c.name === 'string' && SHIFTS[c.shift] && RATES[c.rate] && validDate(c.start);
-      }).map(function (c) { c.moves = c.moves || {}; c.state = c.state || {}; return c; });
-      items = d.items.filter(function (it) { return it && isFinite(it.s) && isFinite(it.e) && (it.type === 'sleep' || it.type === 'event'); });
-      seq = Number(d.seq) || 0; itemSeq = Number(d.itemSeq) || 0;
-    } catch (e) {}
+    var mine = token;
+    fetch(API + '/api/shift-data', { headers: { 'Authorization': 'Bearer ' + mine } }).then(function (r) {
+      if (r.status === 401) { sessionExpired(); throw new Error('expired'); }
+      return r.json();
+    }).then(function (res) {
+      if (token !== mine) return;
+      resetData();
+      if (res.data) applyData(res.data);
+      dataVersion = res.version || 0; dataReady = true; lastSaved = serialize();
+      renderTabs(); renderCal();
+    }).catch(function () {});
+  }
+  function saveData() {
+    if (!dataReady || !token || serialize() === lastSaved) return;
+    clearTimeout(saveTimer); saveTimer = setTimeout(pushData, 700);
+  }
+  function pushData() {
+    if (!dataReady || !token) return;
+    var body = serialize();
+    if (body === lastSaved) return;
+    if (pushing) { saveTimer = setTimeout(pushData, 700); return; }
+    pushing = true;
+    fetch(API + '/api/shift-data', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ version: dataVersion, data: JSON.parse(body) })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { status: r.status, d: d }; });
+    }).then(function (res) {
+      pushing = false;
+      if (res.status === 200 && res.d.ok) { dataVersion = res.d.version; lastSaved = body; saveData(); }
+      else if (res.status === 401) { sessionExpired(); }
+      else if (res.status === 409) { loadData(); } /* another browser saved newer data: load it */
+      else { saveTimer = setTimeout(pushData, 5000); }
+    }).catch(function () { pushing = false; saveTimer = setTimeout(pushData, 5000); });
+  }
+  /* The public schedule shows busy time only. */
+  function loadPublic() {
+    fetch(API + '/api/shift-public').then(function (r) { return r.json(); }).then(function (d) {
+      if (loggedIn) return;
+      clients = (d.clients || []).map(function (c) { c.moves = c.moves || {}; c.state = {}; return c; });
+      items = d.items || [];
+      renderCal();
+    }).catch(function () {});
   }
   function tokenExp(t) {
     try {
@@ -353,11 +404,10 @@
       token = st.token; loggedIn = true;
       $('side-user').textContent = st.user || '';
       $('shift-login').hidden = true; $('shift-dash').hidden = false;
-      renderTabs(); refreshZone();
+      renderTabs(); refreshZone(); loadData();
       fetch(API + '/api/login-status').then(function (r) { return r.json(); }).then(function (d) {
         if (!d.multiple) return; /* more than one user exists: end the session and disable the login */
-        loggedIn = false; token = ''; storeSession(null);
-        $('shift-dash').hidden = true; $('shift-login').hidden = false; lockLogin();
+        sessionExpired(); lockLogin();
       }).catch(function () {});
     } catch (e) {}
   }
@@ -1194,7 +1244,7 @@
       $('login-error').textContent = LOGIN_ERR;
       $('login-error').hidden = ok;
       if (!ok) { u.focus(); return; }
-      token = res.d.token; loggedIn = true; p.value = ''; storeSession(token, u.value.trim());
+      token = res.d.token; loggedIn = true; p.value = ''; storeSession(token, u.value.trim()); loadData();
       $('side-user').textContent = u.value.trim();
       $('shift-login').hidden = true; $('shift-dash').hidden = false;
       renderTabs(); refreshZone();
@@ -1206,7 +1256,7 @@
 
   $('logout').addEventListener('click', function () {
     loggedIn = false;
-    logAct('Log out', ''); token = ''; storeSession(null);
+    pushData(); logAct('Log out', ''); token = ''; storeSession(null); resetData();
     closePop(); closeAsk(); closeBubbles(); moving = null;
     $('shift-dash').hidden = true; $('shift-login').hidden = false;
     $('login-user').value = ''; $('login-pass').value = '';
@@ -1229,10 +1279,10 @@
     if (priv && !loggedIn) $('login-user').focus();
     if (priv && !loggedIn) checkLogin();
     if (pub) { refreshZone(); $('pub-cal-scroll').scrollTop = 7 * HOUR_PX; }
+    if (pub && !loggedIn) loadPublic();
   }
   tzDD.set(ZONES.map(function (z) { return z.u + ' (' + z.n + ')' + (z === detected ? ' - detected' : ''); }), ZONES.indexOf(zone));
   pubDD.set(zoneTexts(), ZONES.indexOf(zone));
-  loadData();
   restoreSession();
   window.addEventListener('hashchange', route);
   route();
