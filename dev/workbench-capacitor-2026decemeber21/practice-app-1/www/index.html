@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Practice App 1</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; padding: 16px; }
+    #count { font-size: 96px; margin: 24px; }
+    button { font-size: 20px; padding: 14px 24px; }
+  </style>
+</head>
+<body>
+  <h1>Rep Counter</h1>
+  <p id="count">0</p>
+  <button id="add">+1 Rep</button>
+  <button id="reset">Reset</button>
+  <script>
+    let count = Number(localStorage.getItem('reps')) || 0;
+    const show = () => {
+      document.getElementById('count').textContent = count;
+      localStorage.setItem('reps', count);
+    };
+    document.getElementById('add').onclick = () => { count++; show(); };
+    document.getElementById('reset').onclick = () => { count = 0; show(); };
+    show();
+  </script>
+</body>
+</html>
