@@ -70,7 +70,7 @@
     tState.tabs.forEach((tab) => {
       const editing = sEditing && sEditing.id === tab.id;
       const row = el("div", "tab-row");
-      const item = el(editing ? "div" : "button", "tab-item");
+      const item = el("div", "tab-item");
       if (tab.id === tState.activeId) item.setAttribute("aria-current", "true");
       let title;
       if (editing) {
@@ -85,11 +85,6 @@
         });
       } else {
         title = el("span", "tab-title", tab.title);
-        item.type = "button";
-        item.addEventListener("click", () => {
-          tSetActive(tab.id);
-          setSidebar(false);
-        });
       }
       item.append(title, el("span", "tab-mode", modeLabel(tab.mode_id)));
 

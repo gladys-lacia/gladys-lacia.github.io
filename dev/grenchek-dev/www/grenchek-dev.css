@@ -454,3 +454,6 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 /* Options button sits right next to the edit button, at the bottom right */
 .tab-row .tab-item { padding: 9px 10px 40px; }
 .tab-row .tab-more { left: auto; top: auto; right: 40px; bottom: 4px; }
+/* Sidebar tab items are display only; their buttons stay clickable */
+.gsidebar .tab-item { cursor: default; }
+.gsidebar .tab-item:not([aria-current="true"]):hover { background: transparent; }
