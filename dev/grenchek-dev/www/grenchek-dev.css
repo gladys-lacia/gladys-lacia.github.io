@@ -432,3 +432,12 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .offline { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 32px; background: rgba(255, 254, 242, 0.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .offline p { text-align: center; font: 700 1.2rem/1.6 'Montserrat', sans-serif; color: var(--maroon); }
 .is-offline .tool-menu { z-index: 60; }
+
+/* Sidebar tab items */
+.gsidebar { display: flex; flex-direction: column; padding-top: var(--safe-area-inset-top, env(safe-area-inset-top)); }
+.gsidebar .sections.tlist { flex: 1; max-height: none; padding-top: 12px; }
+.tab-row { position: relative; flex: 0 0 auto; }
+.tab-row .tab-item { padding-right: 46px; }
+.tab-row .conv-title-input { flex: none; width: 100%; font-size: 16px; }
+.tab-edit { position: absolute; right: 6px; bottom: 4px; }
+.ic.tab-edit svg { width: 18px; height: 18px; }

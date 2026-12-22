@@ -57,6 +57,72 @@
   function tRenderTitle() {
     const tab = tActiveTab();
     tConvTitle.textContent = tab ? tab.title : "";
+    sRender();
+  }
+
+  /* ---------- Sidebar tab items ---------- */
+
+  let sEditing = null;   // { id, title } while a title is being edited
+
+  function sRender() {
+    const list = $("sideTabs");
+    list.replaceChildren();
+    tState.tabs.forEach((tab) => {
+      const editing = sEditing && sEditing.id === tab.id;
+      const row = el("div", "tab-row");
+      const item = el(editing ? "div" : "button", "tab-item");
+      if (tab.id === tState.activeId) item.setAttribute("aria-current", "true");
+      let title;
+      if (editing) {
+        title = el("input", "conv-title-input");
+        title.maxLength = 80;
+        title.value = sEditing.title;
+        title.setAttribute("aria-label", "Tab title");
+        title.addEventListener("input", () => { sEditing.title = title.value; });
+        title.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") { event.preventDefault(); sSave(tab); }
+          else if (event.key === "Escape") { sEditing = null; sRender(); }
+        });
+      } else {
+        title = el("span", "tab-title", tab.title);
+        item.type = "button";
+        item.addEventListener("click", () => {
+          tSetActive(tab.id);
+          setSidebar(false);
+        });
+      }
+      item.append(title, el("span", "tab-mode", modeLabel(tab.mode_id)));
+
+      const button = el("button", "ic tab-edit");
+      button.type = "button";
+      button.setAttribute("aria-label", editing ? "Save title" : "Edit title");
+      button.innerHTML = `<svg aria-hidden="true"><use href="#i-${editing ? "check" : "edit"}"/></svg>`; // static markup only
+      button.addEventListener("click", () => {
+        if (editing) { sSave(tab); return; }
+        sEditing = { id: tab.id, title: tab.title };
+        sRender();
+        list.querySelector("input").select();
+      });
+      row.append(item, button);
+      list.append(row);
+    });
+  }
+
+  async function sSave(tab) {
+    const title = sEditing.title.replace(/\s+/g, " ").trim();
+    if (!title) return;
+    try {
+      if (title !== tab.title) {
+        const data = await api(`/api/translate/tabs/${tab.id}`, { method: "PUT", body: { title } });
+        tab.title = data.tab.title;
+      }
+      sEditing = null;
+      showError("");
+      tRenderTabs();
+    } catch (error) {
+      setSidebar(false);   // so the message can be seen
+      showError(error.message);
+    }
   }
 
   function closeMenus() {
@@ -71,6 +137,7 @@
     sidebar.classList.toggle("open", open);
     sidebar.inert = !open;
     scrim.hidden = !open;
+    if (!open && sEditing) { sEditing = null; sRender(); }
   }
 
   function showLogin(message) {
@@ -94,7 +161,7 @@
     state.user = "";
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
-    [tMessagesEl, tTabList, tModeSelect, tConvTitle].forEach((node) => node.replaceChildren());
+    [tMessagesEl, tTabList, tModeSelect, tConvTitle, $("sideTabs")].forEach((node) => node.replaceChildren());
     tInputText.value = "";
     closeMenus();
     setSidebar(false);
@@ -110,6 +177,7 @@
     const translating = id === "translate";
     $("tool-translate").hidden = !translating;
     $("translateBar").hidden = !translating;
+    $("sideTabs").hidden = !translating;
     $("soon").hidden = translating;
     $("soon").textContent = `${label} is not built yet.`;
     closeMenus();

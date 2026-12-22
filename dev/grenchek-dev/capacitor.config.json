@@ -1,8 +1,0 @@
-{
-  "appId": "com.ding.grenchek",
-  "appName": "Grenchek",
-  "webDir": "www",
-  "plugins": {
-    "CapacitorHttp": { "enabled": true }
-  }
-}
