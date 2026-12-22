@@ -443,3 +443,11 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .ic.tab-edit svg { width: 18px; height: 18px; }
 /* Sidebar titles wrap and show in full */
 .gsidebar .tab-title { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* Username beside Log out, and tab item options */
+.top-end { flex-direction: row; align-items: center; gap: 8px; max-width: 50%; }
+.gsidebar .sections.tlist { padding-top: 0; }
+.tab-row .tab-item { padding-left: 42px; }
+.tab-row .tab-more { right: auto; bottom: auto; left: 4px; top: calc(50% - 16px); }
+.ic.tab-more svg { stroke-width: 3; }
+.row-menu { position: static; flex: 0 0 auto; min-width: 0; }

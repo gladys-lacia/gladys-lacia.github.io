@@ -103,8 +103,28 @@
         sRender();
         list.querySelector("input").select();
       });
-      row.append(item, button);
+      const more = el("button", "ic tab-edit tab-more");
+      more.type = "button";
+      more.setAttribute("aria-label", "Tab options");
+      more.setAttribute("aria-expanded", String(sMenu === tab.id));
+      more.innerHTML = '<svg aria-hidden="true"><use href="#i-more"/></svg>'; // static markup only
+      more.addEventListener("click", () => {
+        sMenu = sMenu === tab.id ? null : tab.id;
+        sRender();
+      });
+      row.append(more, item, button);
       list.append(row);
+
+      if (sMenu === tab.id) {
+        const menu = el("div", "settings-menu row-menu");
+        [["Clear conversation", openClear], ["Delete tab", openDeleteTab]].forEach(([label, open]) => {
+          const choice = el("button", "", label);
+          choice.type = "button";
+          choice.addEventListener("click", () => open(tab));
+          menu.append(choice);
+        });
+        list.append(menu);
+      }
     });
   }
 
@@ -137,7 +157,7 @@
     sidebar.classList.toggle("open", open);
     sidebar.inert = !open;
     scrim.hidden = !open;
-    if (!open && sEditing) { sEditing = null; sRender(); }
+    if (!open && (sEditing || sMenu)) { sEditing = null; sMenu = null; sRender(); }
   }
 
   function showLogin(message) {
@@ -163,6 +183,7 @@
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
     [tMessagesEl, tTabList, tModeSelect, tConvTitle, $("sideTabs")].forEach((node) => node.replaceChildren());
     tInputText.value = "";
+    popCloseAll();
     closeMenus();
     setSidebar(false);
     showError("");
@@ -178,6 +199,7 @@
     $("tool-translate").hidden = !translating;
     $("translateBar").hidden = !translating;
     $("sideTabs").hidden = !translating;
+    $("newButton").hidden = !translating;
     $("soon").hidden = translating;
     $("soon").textContent = `${label} is not built yet.`;
     closeMenus();
@@ -479,6 +501,121 @@
   tModeSelect.addEventListener("change", tChangeMode);
   tComposer.addEventListener("submit", tTranslate);
   tInputText.addEventListener("input", tAutoGrow);
+  const T_DEFAULT_TITLE = "New translation";
+  const CLEAR_PHRASE = "CLEAR";
+  const tClearModal = $("t-clearModal");
+  const tClearForm = $("t-clearForm");
+  const tClearPhrase = $("t-clearPhrase");
+  const tClearError = $("t-clearError");
+  const tClearConfirm = $("t-clearConfirm");
+  const tDeleteModal = $("t-deleteModal");
+  const tDeleteForm = $("t-deleteForm");
+  const tDeletePhrase = $("t-deletePhrase");
+  const tDeleteError = $("t-deleteError");
+  const tDeleteConfirm = $("t-deleteConfirm");
+  const openModals = [];
+  function syncModalStack() {
+    openModals.forEach((modal, index) => { modal.inert = index !== openModals.length - 1; });
+    appView.inert = openModals.length > 0;
+  }
+  function popOpen(modal, focusNode) {
+    if (!modal.hidden) return;
+    modal.hidden = false;
+    modal.returnFocus = document.activeElement;
+    openModals.push(modal);
+    syncModalStack();
+    const target = focusNode || modal.querySelector("input, textarea, select, button");
+    if (target) target.focus();
+  }
+  function popClose(modal) {
+    if (modal.hidden) return;
+    modal.hidden = true;
+    modal.inert = false;
+    const index = openModals.indexOf(modal);
+    if (index !== -1) openModals.splice(index, 1);
+    syncModalStack();
+    const back = modal.returnFocus;
+    modal.returnFocus = null;
+    if (back && document.contains(back) && typeof back.focus === "function") back.focus();
+  }
+  function popCloseAll() {
+    [...openModals].reverse().forEach(popClose);
+  }
+  async function tDeleteTab(event) {
+    event.preventDefault();
+    if (tDeletePhrase.value.trim() !== DELETE_PHRASE) return;
+    const tab = tActiveTab();
+    if (!tab) return;
+    tDeleteConfirm.disabled = true;
+    try {
+      await api(`/api/translate/tabs/${tab.id}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } });
+    } catch (error) {
+      tDeleteError.textContent = error.message;
+      tDeleteError.hidden = false;
+      tDeleteConfirm.disabled = tDeletePhrase.value.trim() !== DELETE_PHRASE;
+      return;
+    }
+    popClose(tDeleteModal);
+    tState.tabs = tState.tabs.filter((item) => item.id !== tab.id);
+    delete tState.messages[tab.id];
+    if (tState.tabs.length) await tSetActive(tState.tabs[0].id);
+    else await tCreateTab();
+  }
+  async function tClearConversation(event) {
+    event.preventDefault();
+    if (tClearPhrase.value.trim() !== CLEAR_PHRASE) return;
+    const tab = tActiveTab();
+    if (!tab) return;
+    tClearConfirm.disabled = true;
+    try {
+      await api(`/api/translate/tabs/${tab.id}/messages`, { method: "DELETE", body: { confirm: CLEAR_PHRASE } });
+      tState.messages[tab.id] = [];
+      tab.title = T_DEFAULT_TITLE;
+      popClose(tClearModal);
+      tRenderTabs();
+      tRenderMessages();
+    } catch (error) {
+      tClearError.textContent = error.message;
+      tClearError.hidden = false;
+    } finally {
+      tClearConfirm.disabled = tClearPhrase.value.trim() !== CLEAR_PHRASE;
+    }
+  }
+  document.addEventListener("click", (event) => {
+    const closer = event.target.closest("[data-close]");
+    if (!closer) return;
+    const modal = closer.closest(".modal");
+    if (modal && openModals.includes(modal)) popClose(modal);
+  });
+  tClearPhrase.addEventListener("input", () => {
+    tClearConfirm.disabled = tClearPhrase.value.trim() !== CLEAR_PHRASE;
+  });
+  tClearForm.addEventListener("submit", tClearConversation);
+  tDeletePhrase.addEventListener("input", () => {
+    tDeleteConfirm.disabled = tDeletePhrase.value.trim() !== DELETE_PHRASE;
+  });
+  tDeleteForm.addEventListener("submit", tDeleteTab);
+
+  let sMenu = null;   // id of the tab item whose choices are showing
+
+  function openClear(tab) {
+    setSidebar(false);
+    tSetActive(tab.id);
+    tClearPhrase.value = "";
+    tClearConfirm.disabled = true;
+    tClearError.hidden = true;
+    popOpen(tClearModal, tClearPhrase);
+  }
+  function openDeleteTab(tab) {
+    setSidebar(false);
+    tSetActive(tab.id);
+    tDeletePhrase.value = "";
+    tDeleteConfirm.disabled = true;
+    tDeleteError.hidden = true;
+    popOpen(tDeleteModal, tDeletePhrase);
+  }
+  $("sideClose").addEventListener("click", () => setSidebar(false));
+  $("newButton").addEventListener("click", () => { tCreateTab(); setSidebar(false); });
 
   /* ---------- Offline ---------- */
 
@@ -490,7 +627,7 @@
     document.body.classList.toggle("is-offline", !value);
     [loginView, sidebar, $("topEnd"), $("translateBar"), $("main")].forEach((node) => { node.inert = !value; });
     if (value) sidebar.inert = !sidebar.classList.contains("open");
-    else { closeMenus(); document.activeElement.blur(); }
+    else { popCloseAll(); closeMenus(); document.activeElement.blur(); }
     if (cameBack && state.token && !tState.busy) { showError(""); tLoadAll(); }
   }
 
