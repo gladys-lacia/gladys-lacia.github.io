@@ -451,3 +451,6 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .tab-row .tab-more { right: auto; bottom: auto; left: 4px; top: calc(50% - 16px); }
 .ic.tab-more svg { stroke-width: 3; }
 .row-menu { position: static; flex: 0 0 auto; min-width: 0; }
+/* Options button sits right next to the edit button, at the bottom right */
+.tab-row .tab-item { padding: 9px 10px 40px; }
+.tab-row .tab-more { left: auto; top: auto; right: 40px; bottom: 4px; }
