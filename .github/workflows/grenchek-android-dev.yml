@@ -23,12 +23,14 @@ jobs:
         run: cp native/*.java android/app/src/main/java/com/ding/grenchek/
       - name: App icon
         run: |
-          [ -f www/icon.png ] || exit 0
+          # 1024 x 1024 green square with a centered checkmark, drawn here so no image file is needed
+          convert -size 1024x1024 xc:'#00A651' -fill none -stroke '#FFFEF2' -strokewidth 96 \
+            -draw "stroke-linecap round stroke-linejoin round polyline 272,520 432,680 752,344" /tmp/icon.png
           res=android/app/src/main/res
           rm -rf $res/mipmap-anydpi-v26
           for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
             for n in ic_launcher ic_launcher_round; do
-              convert www/icon.png -resize ${d#*:}x${d#*:} $res/mipmap-${d%:*}/$n.png
+              convert /tmp/icon.png -resize ${d#*:}x${d#*:} $res/mipmap-${d%:*}/$n.png
             done
           done
       - run: ./gradlew assembleDebug
