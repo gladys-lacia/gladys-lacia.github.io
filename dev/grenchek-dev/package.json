@@ -1,0 +1,13 @@
+{
+  "name": "grenchek-dev",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^8",
+    "@capacitor/core": "^8",
+    "@capacitor/network": "^8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8"
+  }
+}
