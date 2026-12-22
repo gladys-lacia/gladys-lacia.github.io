@@ -441,3 +441,5 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .tab-row .conv-title-input { flex: none; width: 100%; font-size: 16px; }
 .tab-edit { position: absolute; right: 6px; bottom: 4px; }
 .ic.tab-edit svg { width: 18px; height: 18px; }
+/* Sidebar titles wrap and show in full */
+.gsidebar .tab-title { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
