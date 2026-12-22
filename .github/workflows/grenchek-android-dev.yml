@@ -19,6 +19,8 @@ jobs:
       - run: npm ci
       - run: cp www/grenchek-dev.html www/index.html
       - run: npx cap add android
+      - name: Add offline login plugin
+        run: cp native/*.java android/app/src/main/java/com/ding/grenchek/
       - name: App icon
         run: |
           [ -f www/icon.png ] || exit 0
@@ -31,7 +33,9 @@ jobs:
           done
       - run: ./gradlew assembleDebug
         working-directory: dev/grenchek-dev/android
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk grenchek-app.apk
       - uses: actions/upload-artifact@v6
         with:
-          name: grenchek-debug-apk
-          path: dev/grenchek-dev/android/app/build/outputs/apk/debug/app-debug.apk
+          name: grenchek-appdev-apk
+          path: dev/grenchek-dev/grenchek-app.apk

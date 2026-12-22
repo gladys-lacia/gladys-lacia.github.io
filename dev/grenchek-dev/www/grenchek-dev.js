@@ -168,8 +168,8 @@
     loginView.hidden = true;
     appView.hidden = false;
     userLabel.textContent = state.user;
-    setTool("translate");
-    tLoadAll();
+    setTool(state.token ? "translate" : "home");
+    if (state.token) tLoadAll();
   }
 
   function signOut(message) {
@@ -445,21 +445,49 @@
     tInputText.style.height = "auto";
     tInputText.style.height = `${Math.min(tInputText.scrollHeight, 200)}px`;
   }
+  async function saveLocalLogin(username, password) {
+    const local = window.Capacitor?.Plugins?.LocalLogin;
+    if (!local) return;
+    try {
+      if (!(await local.hasFolder()).value) {
+        if (!window.confirm("To log in offline later, choose or create the folder Internal storage > GDLC Apps > grenchek-app.")) return;
+        await local.chooseFolder();
+      }
+      await local.save({ username, password });
+    } catch (error) {
+      window.alert(error.message);
+    }
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     loginSubmit.disabled = true;
     loginError.hidden = true;
+    const username = loginUsername.value.trim();
+    const password = loginPassword.value;
     try {
-      const result = await api("/api/auth/login", {
-        method: "POST",
-        body: { username: loginUsername.value.trim(), password: loginPassword.value }
-      });
-      state.token = result.token;
-      state.user = result.user.username;
-      store.set(KEY_TOKEN, state.token);
-      store.set(KEY_USER, state.user);
+      let result = null;
+      if (online) {
+        try {
+          result = await api("/api/auth/login", { method: "POST", body: { username, password } });
+        } catch (error) {
+          if (!error.message.startsWith("Could not reach the server")) throw error;
+        }
+      }
+      if (result) {
+        state.token = result.token;
+        state.user = result.user.username;
+        store.set(KEY_TOKEN, state.token);
+        store.set(KEY_USER, state.user);
+        await saveLocalLogin(state.user, password);
+      } else {
+        const local = window.Capacitor?.Plugins?.LocalLogin;
+        if (!local) throw new Error("Could not reach the server. Check your connection and try again.");
+        state.token = null;
+        state.user = (await local.verify({ username, password })).username;
+      }
       loginPassword.value = "";
-      showApp();   // also loads the data of the tool on screen
+      showApp();
     } catch (error) {
       loginError.textContent = error.message;
       loginError.hidden = false;
@@ -617,9 +645,16 @@
   /* ---------- Offline ---------- */
 
   let online = true;
-  // The offline screen covers only the Translate tool (and the login that leads to it).
+  // The offline screen covers only the Translate tool. An offline login has no token,
+  // so Translate asks for an online login once the connection is back.
   function applyOffline() {
-    const blocked = !online && (!loginView.hidden || !$("tool-translate").hidden);
+    const onTranslate = !appView.hidden && !$("tool-translate").hidden;
+    if (online && onTranslate && !state.token) {
+      setSidebar(false);
+      showLogin("Log in again to use Translate.");
+      return;
+    }
+    const blocked = !online && onTranslate;
     offline.hidden = !blocked;
     document.body.classList.toggle("is-offline", blocked);
     [loginView, sidebar, $("topEnd"), $("translateBar"), $("main")].forEach((node) => { node.inert = blocked; });
