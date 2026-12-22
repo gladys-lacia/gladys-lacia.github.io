@@ -161,6 +161,7 @@
     loginError.textContent = message || "";
     loginError.hidden = !message;
     loginPassword.value = "";
+    applyOffline();
   }
 
   function showApp() {
@@ -198,6 +199,7 @@
     $("soon").hidden = translating;
     $("soon").textContent = `${label} is not built yet.`;
     closeMenus();
+    applyOffline();
   }
 
   function el(tag, className, text) {
@@ -615,14 +617,20 @@
   /* ---------- Offline ---------- */
 
   let online = true;
+  // The offline screen covers only the Translate tool (and the login that leads to it).
+  function applyOffline() {
+    const blocked = !online && (!loginView.hidden || !$("tool-translate").hidden);
+    offline.hidden = !blocked;
+    document.body.classList.toggle("is-offline", blocked);
+    [loginView, sidebar, $("topEnd"), $("translateBar"), $("main")].forEach((node) => { node.inert = blocked; });
+    if (!blocked) sidebar.inert = !sidebar.classList.contains("open");
+    else { popCloseAll(); closeMenus(); document.activeElement.blur(); }
+  }
+
   function setOnline(value) {
     const cameBack = value && !online;
     online = value;
-    offline.hidden = value;
-    document.body.classList.toggle("is-offline", !value);
-    [loginView, sidebar, $("topEnd"), $("translateBar"), $("main")].forEach((node) => { node.inert = !value; });
-    if (value) sidebar.inert = !sidebar.classList.contains("open");
-    else { popCloseAll(); closeMenus(); document.activeElement.blur(); }
+    applyOffline();
     if (cameBack && state.token && !tState.busy) { showError(""); tLoadAll(); }
   }
 
