@@ -1,4 +1,4 @@
-# Grencheck version 1.0.0 PowerShell commands
+# Grenchek version 1.0.0 PowerShell commands
 
 ## Step 1: Open PowerShell and set the Node.js path
 
