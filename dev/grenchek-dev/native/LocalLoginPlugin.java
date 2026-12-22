@@ -60,7 +60,6 @@ public class LocalLoginPlugin extends Plugin {
 
     @PluginMethod
     public void hasFolder(PluginCall call) {
-        // call.resolve(new JSObject().put("value", folder() != null));
         call.resolve(new JSObject().put("value", true));
     }
 
@@ -126,7 +125,6 @@ public class LocalLoginPlugin extends Plugin {
     @PluginMethod
     public void save(PluginCall call) {
         try {
-            // Uri tree = folder();
             byte[] salt = new byte[16];
             new SecureRandom().nextBytes(salt);
             JSONObject record = new JSONObject()
@@ -139,12 +137,6 @@ public class LocalLoginPlugin extends Plugin {
             byte[] sealed = cipher.doFinal(record.toString().getBytes(StandardCharsets.UTF_8));
             String out = new JSONObject().put("iv", b64(cipher.getIV())).put("data", b64(sealed)).toString();
 
-            /* Uri file = findFile(tree);
-            if (file == null) {
-                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-                file = DocumentsContract.createDocument(resolver(), parent, "application/json", FILE);
-            }
-            try (OutputStream stream = resolver().openOutputStream(file, "wt")) { */
             try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), FILE))) {
                 stream.write(out.getBytes(StandardCharsets.UTF_8));
             }
@@ -165,9 +157,7 @@ public class LocalLoginPlugin extends Plugin {
             return;
         }
         try {
-            // Uri file = findFile(folder());
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            // try (InputStream in = resolver().openInputStream(file)) {
             try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), FILE))) {
                 byte[] buffer = new byte[4096];
                 for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
