@@ -170,6 +170,7 @@
     userLabel.textContent = state.user;
     setTool("home");
     gLoad();
+    gLoadTimes();
     if (state.token) tLoadAll();
   }
 
@@ -652,6 +653,7 @@
   // so Translate asks for an online login once the connection is back.
   function applyOffline() {
     gRender();
+    gTimes();
     if (online && !appView.hidden && !$("tool-grocery").hidden && !state.token) {
       setSidebar(false);
       showLogin("Log in again to use Grocery List.");
@@ -990,6 +992,8 @@
     $("g-robot").disabled = gState.busy || !online || !state.token || !items.length || gState.queue.length > 0;
     $("g-add").hidden = sorted;
     $("g-add").disabled = !gState.restored;
+    $("g-copy").hidden = sorted;
+    $("g-copy").disabled = online || !gState.restored;
 
     const note = $("g-note");
     const time = gState.eta < 60 ? `${gState.eta}s` : `${Math.floor(gState.eta / 60)}m ${gState.eta % 60}s`;
@@ -1058,6 +1062,56 @@
     $("g-unsorted").scrollTop = 0;
   });
   $("g-robot").addEventListener("click", gSort);
+
+  /* Copy the unchecked items (offline only) */
+  function gCopyText() {
+    const items = gView().filter((item) => !item.checked);
+    return [["A.", 1], ["B.", 2], ["C.", 3], ["D.", 4], ["Unsorted Items", null]].map(([heading, number]) =>
+      [heading, ...items.filter((item) => (item.sorted_number || null) === number).map((item) => `- ${item.item}`)].join("\n")
+    ).join("\n");
+  }
+  $("g-copy").addEventListener("click", async () => {
+    const icon = $("g-copy").querySelector("use");
+    try {
+      await navigator.clipboard.writeText(gCopyText());
+      icon.setAttribute("href", "#i-check");
+      setTimeout(() => icon.setAttribute("href", "#i-copy"), 1500);
+    } catch {
+      showError("Copy failed");
+    }
+  });
+
+  /* Time left, beside the sidebar's close button */
+  let gOfflineLogin = null;   // { username, until }
+  async function gLoadTimes() {
+    gOfflineLogin = null;
+    gTimes();
+    try {
+      gOfflineLogin = await window.Capacitor?.Plugins?.LocalLogin?.offlineLogin();
+    } catch { /* no offline login saved */ }
+    gTimes();
+  }
+  function gTokenExpiry() {
+    try {
+      return JSON.parse(atob(state.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000;
+    } catch {
+      return null;
+    }
+  }
+  function gDuration(until, days) {
+    const minutes = Math.max(0, Math.floor((until - Date.now()) / 60000));
+    const hours = Math.floor(minutes / 60);
+    return days ? `${Math.floor(hours / 24)}d ${hours % 24}h ${minutes % 60}m` : `${hours}h ${minutes % 60}m`;
+  }
+  function gTimes() {
+    const expiry = gTokenExpiry();
+    $("g-sessionTime").hidden = !online || !expiry;
+    if (expiry) $("g-sessionTime").textContent = `${gDuration(expiry, false)} session t left`;
+    const saved = gOfflineLogin && gOfflineLogin.username.toLowerCase() === gUser() ? gOfflineLogin : null;
+    $("g-offlineTime").hidden = !saved;
+    if (saved) $("g-offlineTime").textContent = `${gDuration(saved.until, true)} offline login t left`;
+  }
+  setInterval(gTimes, 5000);
 
   setSidebar(false);
   if (state.token) showApp();

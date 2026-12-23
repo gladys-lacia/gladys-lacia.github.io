@@ -231,4 +231,24 @@ public class LocalLoginPlugin extends Plugin {
             call.reject("No offline grocery changes is saved on this phone.");
         }
     }
+
+    // When the saved offline login stops working, for the time shown in the sidebar.
+    @PluginMethod
+    public void offlineLogin(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), FILE))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            JSONObject box = new JSONObject(bytes.toString("UTF-8"));
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, unb64(box.getString("iv"))));
+            JSONObject record = new JSONObject(new String(cipher.doFinal(unb64(box.getString("data"))), StandardCharsets.UTF_8));
+            long saved = record.optLong("saved", 0);
+            // A saved time in the future means the phone's clock was set back.
+            long until = saved > System.currentTimeMillis() ? 0 : saved + MAX_AGE;
+            call.resolve(new JSObject().put("username", record.getString("username")).put("until", until));
+        } catch (Exception e) {
+            call.reject("No offline login is saved on this phone.");
+        }
+    }
 }

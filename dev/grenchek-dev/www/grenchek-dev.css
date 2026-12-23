@@ -484,3 +484,4 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .g-note { min-width: 0; font-size: 0.8rem; font-weight: 700; line-height: 1.2; }
 .g-note.local { color: #C0392B; }
 .g-note.synced { color: #27834A; }
+.g-times { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.72rem; line-height: 1.3; color: #777777; }
