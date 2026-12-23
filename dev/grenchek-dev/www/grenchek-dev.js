@@ -175,6 +175,7 @@
   function signOut(message) {
     state.token = null;
     state.user = "";
+    gReset();
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
     [tMessagesEl, tTabList, tModeSelect, tConvTitle, $("sideTabs")].forEach((node) => node.replaceChildren());
@@ -198,6 +199,7 @@
     $("newButton").hidden = !translating;
     $("soon").hidden = translating;
     $("soon").textContent = `${label} is not built yet.`;
+    gShow(id);
     closeMenus();
     applyOffline();
   }
@@ -648,6 +650,12 @@
   // The offline screen covers only the Translate tool. An offline login has no token,
   // so Translate asks for an online login once the connection is back.
   function applyOffline() {
+    gRender();
+    if (online && !appView.hidden && !$("tool-grocery").hidden && !state.token) {
+      setSidebar(false);
+      showLogin("Log in again to use Grocery List.");
+      return;
+    }
     const onTranslate = !appView.hidden && !$("tool-translate").hidden;
     if (online && onTranslate && !state.token) {
       setSidebar(false);
@@ -667,6 +675,7 @@
     online = value;
     applyOffline();
     if (cameBack && state.token && !tState.busy) { showError(""); tLoadAll(); }
+    if (cameBack && state.token && !$("tool-grocery").hidden) gLoad();
   }
 
   const network = window.Capacitor?.Plugins?.Network;
@@ -677,6 +686,284 @@
     window.addEventListener("online", () => setOnline(true));
     window.addEventListener("offline", () => setOnline(false));
   }
+
+  /* ---------- Grocery List ---------- */
+
+  const G_API_BASE_URL = "https://grenchek-app.2022gladyslacia.workers.dev";
+  const G_SECTIONS = ["A. Urgent and Important", "B. Not Urgent but Important", "C. Urgent but Not Important", "D. Not Urgent and Not Important"];
+  // draft: { id, text } while an item is being written (id is null for a new item)
+  const gState = { items: [], view: "unsorted", draft: null, loaded: false, busy: false, saving: false, until: 0, timer: null, deleteId: null, session: 0 };
+  const gUser = () => state.user.toLowerCase();
+
+  async function gApi(path, { method = "GET", body } = {}) {
+    const session = gState.session;
+    const headers = { Accept: "application/json", Authorization: `Bearer ${state.token}` };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let response;
+    try {
+      response = await fetch(`${G_API_BASE_URL}/api/grocery${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+        credentials: "omit"
+      });
+    } catch {
+      throw new Error("Could not reach the server. Check your connection and try again.");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (session !== gState.session) throw new Error("");
+    const refreshed = response.headers.get("X-Refreshed-Token");
+    if (refreshed && state.token) {
+      state.token = refreshed;
+      store.set(KEY_TOKEN, refreshed);
+    }
+    if (response.status === 401) signOut("Your session expired. Log in again.");
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+    return data;
+  }
+
+  /* Copy of the list in the app's private storage, for offline use */
+  async function gBackup() {
+    const local = window.Capacitor?.Plugins?.LocalLogin;
+    if (!local) return;
+    try {
+      await local.saveGrocery({ data: JSON.stringify({ user: gUser(), items: gState.items }) });
+    } catch (error) {
+      showError(error.message);
+    }
+  }
+  async function gRestore() {
+    const local = window.Capacitor?.Plugins?.LocalLogin;
+    if (!local) return;
+    const session = gState.session;
+    try {
+      const saved = JSON.parse((await local.readGrocery()).data);
+      if (session === gState.session && !gState.loaded && saved.user === gUser()) gState.items = saved.items;
+    } catch { /* no backup yet */ }
+  }
+  function gApply(items) {
+    gState.items = items;
+    gState.loaded = true;
+    gRender();
+    gBackup();
+  }
+  async function gLoad() {
+    await gRestore();
+    gRender();
+    if (!online || !state.token) return;
+    try {
+      gApply((await gApi("/items")).items);
+      showError("");
+    } catch (error) {
+      showError(error.message);
+    }
+  }
+  function gShow(id) {
+    const on = id === "grocery";
+    $("tool-grocery").hidden = !on;
+    $("groceryBar").hidden = !on;
+    if (!on) return;
+    $("soon").hidden = true;
+    showError("");
+    gLoad();
+  }
+  function gReset() {
+    gState.session += 1;
+    Object.assign(gState, { items: [], view: "unsorted", draft: null, loaded: false, busy: false, saving: false, deleteId: null });
+    gRender();
+  }
+
+  function gButton(icon, label, action, disabled) {
+    const button = el("button", "ic");
+    button.type = "button";
+    button.disabled = disabled;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.innerHTML = `<svg aria-hidden="true"><use href="#i-${icon}"/></svg>`; // static markup only
+    button.addEventListener("click", action);
+    return button;
+  }
+  function gCheckbox(item) {
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(item.checked);
+    box.disabled = !online || !state.token;
+    box.setAttribute("aria-label", item.item);
+    box.addEventListener("change", () => gCheck(item, box.checked));
+    return box;
+  }
+  const gGrow = (node) => { node.style.height = "auto"; node.style.height = `${node.scrollHeight + 2}px`; };
+  function gDraftRow(item) {
+    const row = el("li", "g-row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.disabled = true;
+    box.checked = Boolean(item && item.checked);
+    const input = el("textarea", "g-input");
+    input.rows = 1;
+    input.maxLength = 200;
+    input.value = gState.draft.text;
+    input.setAttribute("aria-label", "Item");
+    input.addEventListener("input", () => { gState.draft.text = input.value; gGrow(input); });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); gSave(); }
+      else if (event.key === "Escape") gCancel();
+    });
+    const main = el("div", "g-main");
+    main.append(input);
+    const acts = el("div", "g-acts");
+    acts.append(gButton("check", "Save", gSave, !online || gState.saving), gButton("close", "Cancel", gCancel, false));
+    row.append(box, main, acts);
+    return row;
+  }
+  function gRow(item, sorted) {
+    const row = el("li", item.checked ? "g-row done" : "g-row");
+    const main = el("div", "g-main");
+    main.append(el("span", "g-text", item.item));
+    row.append(gCheckbox(item), main);
+    if (!sorted) {
+      if (item.sorted_number) main.append(el("span", "g-num", String(item.sorted_number)));
+      const acts = el("div", "g-acts");
+      const off = !online || !state.token;
+      acts.append(
+        gButton("edit", "Edit", () => { gState.draft = { id: item.id, text: item.item }; gRender(true); }, off),
+        gButton("trash", "Delete", () => gOpenDelete(item), off)
+      );
+      row.append(acts);
+    }
+    return row;
+  }
+  function gRender(focus) {
+    const sorted = gState.view === "sorted";
+    const list = $("g-unsorted");
+    const wrap = $("g-sorted");
+    $("g-sortedTab").setAttribute("aria-pressed", String(sorted));
+    $("g-unsortedTab").setAttribute("aria-pressed", String(!sorted));
+    list.hidden = sorted;
+    wrap.hidden = !sorted;
+
+    const items = [...gState.items].sort((a, b) => a.unsorted_order - b.unsorted_order);
+    const typing = document.activeElement?.classList.contains("g-input");
+    list.replaceChildren();
+    if (gState.draft && gState.draft.id === null) list.append(gDraftRow());
+    items.forEach((item) => list.append(gState.draft?.id === item.id ? gDraftRow(item) : gRow(item, false)));
+    if (!list.children.length) list.append(el("li", "g-empty", "No items yet."));
+    const input = list.querySelector(".g-input");
+    if (input) {
+      gGrow(input);
+      if (focus || typing) input.focus();
+    }
+
+    const sections = $("g-sections");
+    sections.replaceChildren();
+    G_SECTIONS.forEach((name, index) => {
+      const ul = el("ul", "g-list");
+      items.filter((item) => item.sorted_number === index + 1).forEach((item) => ul.append(gRow(item, true)));
+      sections.append(el("h2", "", name), ul);
+    });
+    const stale = items.some((item) => !item.sorted_number);
+    wrap.classList.toggle("stale", stale);
+    sections.inert = stale;
+    $("g-watermark").hidden = !stale;
+
+    const left = Math.max(0, Math.ceil((gState.until - Date.now()) / 1000));
+    $("g-counter").textContent = String(left);
+    $("g-counter").hidden = !sorted || !left;
+    $("g-robot").hidden = !sorted || left > 0;
+    $("g-robot").disabled = gState.busy || !online || !state.token || !items.length;
+    $("g-add").hidden = sorted;
+    $("g-add").disabled = !online || !state.token || !gState.loaded;
+  }
+
+  function gCancel() {
+    gState.draft = null;
+    gRender();
+  }
+  async function gSave() {
+    const draft = gState.draft;
+    const text = draft ? draft.text.replace(/\s+/g, " ").trim() : "";
+    if (!text || gState.saving || !online) return;
+    gState.saving = true;
+    showError("");
+    try {
+      const data = draft.id === null
+        ? await gApi("/items", { method: "POST", body: { item: text } })
+        : await gApi(`/items/${draft.id}`, { method: "PUT", body: { item: text } });
+      if (gState.draft === draft) gState.draft = null;
+      gApply(data.items);
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      gState.saving = false;
+      gRender();
+    }
+  }
+  async function gCheck(item, checked) {
+    item.checked = checked ? 1 : 0;
+    gRender();
+    try {
+      await gApi(`/items/${item.id}`, { method: "PUT", body: { checked } });
+      gBackup();
+    } catch (error) {
+      showError(error.message);
+      gLoad();
+    }
+  }
+  async function gSort() {
+    if (gState.busy) return;
+    gState.busy = true;
+    gState.until = Date.now() + 60000;
+    clearInterval(gState.timer);
+    gState.timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((gState.until - Date.now()) / 1000));
+      $("g-counter").textContent = String(left);
+      if (!left) { clearInterval(gState.timer); gRender(); }
+    }, 250);
+    showError("");
+    gRender();
+    const session = gState.session;
+    try {
+      gApply((await gApi("/sort", { method: "POST", body: {} })).items);
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      if (session === gState.session) gState.busy = false;
+      gRender();
+    }
+  }
+  function gOpenDelete(item) {
+    gState.deleteId = item.id;
+    $("g-deletePhrase").value = "";
+    $("g-deleteConfirm").disabled = true;
+    $("g-deleteError").hidden = true;
+    popOpen($("g-deleteModal"), $("g-deletePhrase"));
+  }
+  $("g-deletePhrase").addEventListener("input", () => {
+    $("g-deleteConfirm").disabled = $("g-deletePhrase").value.trim() !== DELETE_PHRASE;
+  });
+  $("g-deleteForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if ($("g-deletePhrase").value.trim() !== DELETE_PHRASE) return;
+    $("g-deleteConfirm").disabled = true;
+    try {
+      const data = await gApi(`/items/${gState.deleteId}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } });
+      popClose($("g-deleteModal"));
+      gApply(data.items);
+    } catch (error) {
+      $("g-deleteError").textContent = error.message;
+      $("g-deleteError").hidden = false;
+      $("g-deleteConfirm").disabled = false;
+    }
+  });
+  $("g-sortedTab").addEventListener("click", () => { gState.view = "sorted"; gRender(); });
+  $("g-unsortedTab").addEventListener("click", () => { gState.view = "unsorted"; gRender(); });
+  $("g-add").addEventListener("click", () => {
+    if (!gState.draft || gState.draft.id !== null) gState.draft = { id: null, text: "" };
+    gRender(true);
+    $("g-unsorted").scrollTop = 0;
+  });
+  $("g-robot").addEventListener("click", gSort);
 
   setSidebar(false);
   if (state.token) showApp();

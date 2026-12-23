@@ -457,3 +457,27 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 /* Sidebar tab items are display only; their buttons stay clickable */
 .gsidebar .tab-item { cursor: default; }
 .gsidebar .tab-item:not([aria-current="true"]):hover { background: transparent; }
+
+/* ---------- Grocery List ---------- */
+.g-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.g-end { margin-left: auto; display: flex; }
+.g-bar .ic[aria-pressed="true"] { background: var(--tab-idle); }
+.ic:disabled { opacity: 0.4; cursor: not-allowed; }
+.g-counter { display: grid; place-items: center; width: 32px; height: 32px; font-weight: 700; color: var(--maroon); font-variant-numeric: tabular-nums; }
+.g-list { list-style: none; padding: 0; }
+#g-unsorted, .g-sorted { flex: 1; min-height: 0; overflow-y: auto; }
+#g-unsorted { padding: 4px 12px 24px; }
+.g-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.g-row input[type="checkbox"] { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--teal); }
+.g-main { flex: 1; min-width: 0; }
+.g-text { display: block; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; }
+.g-row.done .g-text { text-decoration: line-through; color: #777; }
+.g-num { display: block; font-size: 0.75rem; color: #666; }
+.g-input { width: 100%; padding: 4px 8px; border: 1px solid var(--field); border-radius: 4px; background: var(--paper); font-size: 16px; line-height: 1.5; resize: none; overflow: hidden; }
+.g-acts { display: flex; flex: 0 0 auto; }
+.g-sorted { position: relative; }
+.g-sections { min-height: 100%; padding: 4px 12px 24px; }
+.g-sections h2 { margin-top: 16px; font: 700 1rem 'Montserrat', sans-serif; color: var(--maroon); }
+.g-sorted.stale .g-sections { opacity: 0.3; filter: grayscale(1); }
+.g-watermark { position: absolute; top: 30%; left: 24px; right: 24px; text-align: center; font: 700 1.1rem/1.6 'Montserrat', sans-serif; color: var(--ink); pointer-events: none; }
+.g-empty { padding: 24px 0; color: #777; text-align: center; }

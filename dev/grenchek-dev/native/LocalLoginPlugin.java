@@ -43,6 +43,7 @@ import org.json.JSONObject;
 public class LocalLoginPlugin extends Plugin {
     private static final String FOLDER = "primary:GDLC Apps/grenchek-app";
     private static final String FILE = "local-login.json";
+    private static final String GROCERY_FILE = "localdata-grocerylist.json";
     private static final String ALIAS = "grenchek_local_login";
     private static final int ITERATIONS = 100000;
     private static final long MAX_AGE = 30L * 24 * 60 * 60 * 1000; // 30 days
@@ -182,6 +183,29 @@ public class LocalLoginPlugin extends Plugin {
             call.reject("Incorrect username or password.");
         } catch (Exception e) {
             call.reject("No offline login is saved on this phone. Log in once with internet.");
+        }
+    }
+
+    // Same private folder as local-login.json, so Android deletes both when the app is uninstalled.
+    @PluginMethod
+    public void saveGrocery(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), GROCERY_FILE))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline grocery list could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readGrocery(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), GROCERY_FILE))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline grocery list is saved on this phone.");
         }
     }
 }
