@@ -141,6 +141,8 @@
   }
 
   function closeMenus() {
+    $("m-menu").hidden = true;
+    $("m-button").setAttribute("aria-expanded", "false");
     [[toolMenu, toolButton], [tTabList, tabButton], [modeMenu, modeButton]].forEach(([menu, button]) => {
       menu.hidden = true;
       button.setAttribute("aria-expanded", "false");
@@ -1071,8 +1073,7 @@
 
   /* ---------- Eisenhower Matrix ---------- */
 
-  const mState = { view: "eye", blank: false };
-  const mSource = $("m-source");
+  const mState = { view: "eye", source: "task", blank: false };
 
   function mShow(id) {
     const on = id === "matrix";
@@ -1101,7 +1102,7 @@
     }
     if (!on) return;
 
-    const grocery = mSource.value === "grocery";
+    const grocery = mState.source === "grocery";
     $("soon").hidden = grocery;
     $("soon").textContent = "Task is not built yet.";
     const box = $("tool-matrix");
@@ -1131,7 +1132,22 @@
       box.append(single);
     }
   }
-  mSource.addEventListener("change", mRender);
+  $("m-button").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = $("m-menu").hidden;
+    closeMenus();
+    $("m-menu").hidden = !open;
+    $("m-button").setAttribute("aria-expanded", String(open));
+  });
+  document.querySelectorAll("#m-menu button").forEach((choice) => {
+    choice.addEventListener("click", () => {
+      mState.source = choice.dataset.source;
+      $("m-title").textContent = choice.textContent;
+      document.querySelectorAll("#m-menu button").forEach((other) => other.toggleAttribute("aria-current", false));
+      choice.setAttribute("aria-current", "true");
+      mRender();
+    });
+  });
   document.querySelectorAll("#matrixBar [data-view]").forEach((button) => {
     button.addEventListener("click", () => { mState.view = button.dataset.view; mRender(); });
   });

@@ -42,7 +42,10 @@
   <div class="bar">
     <button class="ic js-sidebar-toggle" type="button" aria-label="Open sidebar"><svg aria-hidden="true"><use href="#i-side"/></svg></button>
     <div id="matrixBar" class="m-bar" hidden>
-      <select id="m-source" class="m-source" aria-label="List"><option value="task">Task</option><option value="grocery">Grocery List</option></select>
+      <div class="drop">
+        <button id="m-button" type="button" aria-expanded="false"><span id="m-title">Task</span></button>
+        <nav id="m-menu" class="tab-menu" aria-label="List" hidden><button class="tab-item" type="button" data-source="task" aria-current="true"><span class="tab-title">Task</span></button><button class="tab-item" type="button" data-source="grocery"><span class="tab-title">Grocery List</span></button></nav>
+      </div>
       <button class="ic" type="button" data-view="eye" aria-label="View all" aria-pressed="true"><svg aria-hidden="true"><use href="#i-eye"/></svg></button>
       <button class="ic m-letter" type="button" data-view="1" aria-label="A" aria-pressed="false">A</button>
       <button class="ic m-letter" type="button" data-view="2" aria-label="B" aria-pressed="false">B</button>
