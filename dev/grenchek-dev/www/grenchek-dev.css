@@ -481,3 +481,6 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .g-sorted.stale .g-sections { opacity: 0.3; filter: grayscale(1); }
 .g-watermark { position: fixed; top: 50%; left: 24px; right: 24px; transform: translateY(-50%); z-index: 1; text-align: center; font: 700 1.1rem/1.6 'Montserrat', sans-serif; color: var(--ink); pointer-events: none; }
 .g-empty { padding: 24px 0; color: #777; text-align: center; }
+.g-note { min-width: 0; font-size: 0.8rem; font-weight: 700; line-height: 1.2; }
+.g-note.local { color: #C0392B; }
+.g-note.synced { color: #27834A; }

@@ -168,7 +168,8 @@
     loginView.hidden = true;
     appView.hidden = false;
     userLabel.textContent = state.user;
-    setTool(state.token ? "translate" : "home");
+    setTool("home");
+    gLoad();
     if (state.token) tLoadAll();
   }
 
@@ -675,7 +676,7 @@
     online = value;
     applyOffline();
     if (cameBack && state.token && !tState.busy) { showError(""); tLoadAll(); }
-    if (cameBack && state.token && !$("tool-grocery").hidden) gLoad();
+    if (cameBack && state.token) gLoad();
   }
 
   const network = window.Capacitor?.Plugins?.Network;
@@ -692,7 +693,7 @@
   const G_API_BASE_URL = "https://grenchek-app.2022gladyslacia.workers.dev";
   const G_SECTIONS = ["A. Urgent and Important", "B. Not Urgent but Important", "C. Urgent but Not Important", "D. Not Urgent and Not Important"];
   // draft: { id, text } while an item is being written (id is null for a new item)
-  const gState = { items: [], view: "unsorted", draft: null, loaded: false, busy: false, saving: false, until: 0, timer: null, deleteId: null, session: 0 };
+  const gState = { items: [], queue: [], others: {}, view: "sorted", draft: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, busy: false, until: 0, timer: null, deleteId: null, session: 0 };
   const gUser = () => state.user.toLowerCase();
 
   async function gApi(path, { method = "GET", body } = {}) {
@@ -719,7 +720,7 @@
       store.set(KEY_TOKEN, refreshed);
     }
     if (response.status === 401) signOut("Your session expired. Log in again.");
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+    if (!response.ok) throw Object.assign(new Error(data.error || `Request failed (${response.status}).`), { status: response.status });
     return data;
   }
 
@@ -733,32 +734,149 @@
       showError(error.message);
     }
   }
-  async function gRestore() {
+  /* Changes not yet in D1 are kept in data2sync-grocerylist.json, listed by user */
+  async function gKeep() {
     const local = window.Capacitor?.Plugins?.LocalLogin;
     if (!local) return;
-    const session = gState.session;
     try {
-      const saved = JSON.parse((await local.readGrocery()).data);
-      if (session === gState.session && !gState.loaded && saved.user === gUser()) gState.items = saved.items;
-    } catch { /* no backup yet */ }
-  }
-  function gApply(items) {
-    gState.items = items;
-    gState.loaded = true;
-    gRender();
-    gBackup();
-  }
-  async function gLoad() {
-    await gRestore();
-    gRender();
-    if (!online || !state.token) return;
-    try {
-      gApply((await gApi("/items")).items);
-      showError("");
+      await local.saveQueue({ data: JSON.stringify({ ...gState.others, [gUser()]: gState.queue }) });
     } catch (error) {
       showError(error.message);
     }
   }
+  // Reads both files once per log in.
+  function gRestore() {
+    return gState.restoring ||= (async () => {
+      const local = window.Capacitor?.Plugins?.LocalLogin;
+      const session = gState.session;
+      const read = async (name) => {
+        try { return JSON.parse((await local[name]()).data); } catch { return null; /* no file yet */ }
+      };
+      const saved = local ? await read("readGrocery") : null;
+      const waiting = local ? await read("readQueue") : null;
+      if (session !== gState.session) return;
+      if (saved?.user === gUser()) gState.items = saved.items;
+      gState.others = waiting || {};
+      gState.queue = gState.others[gUser()] || [];
+      if (gState.queue.length) { gState.offlineData = true; gState.note = "local"; }
+      gState.restored = true;
+      gRender();
+    })();
+  }
+  function gApply(items) {
+    gState.items = items;
+    gState.version += 1;
+    gBackup();
+  }
+  // The list on screen: the copy from D1 with the waiting changes applied.
+  function gView() {
+    let items = gState.items.map((item) => ({ ...item }));
+    gState.queue.forEach((op) => {
+      if (op.type === "add") {
+        if (!op.removed) items.push({ id: op.key, item: op.item, checked: op.checked, sorted_number: null });
+      } else if (op.type === "delete") {
+        items = items.filter((item) => item.id !== op.id);
+      } else {
+        const item = items.find((entry) => entry.id === op.id);
+        if (!item) return;
+        if (op.body.item !== undefined && op.body.item !== item.item) { item.item = op.body.item; item.sorted_number = null; }
+        if (op.body.checked !== undefined) item.checked = Number(op.body.checked);
+      }
+    });
+    return items.sort((a, b) => a.item.localeCompare(b.item, undefined, { sensitivity: "base" }));
+  }
+  // Every add, edit, check and delete goes through here, online or offline.
+  function gChange(type, id, body) {
+    const added = gState.queue.find((op) => op.type === "add" && op.key === id);
+    if (type === "add") {
+      gState.queue.push({ type, key: -(Date.now() + Math.random()), item: body.item, checked: 0 });
+    } else if (added) {
+      if (type === "update") {
+        if (body.item !== undefined) added.item = body.item;
+        if (body.checked !== undefined) added.checked = Number(body.checked);
+      } else if (added === gState.inflight) added.removed = true;
+      else gState.queue.splice(gState.queue.indexOf(added), 1);
+    } else {
+      gState.queue.push({ type, id, body });
+    }
+    if (!online || !state.token) { gState.offlineData = true; gState.note = "local"; }
+    else if (!gState.offlineData) gState.note = "";
+    gKeep();
+    gRender();
+    gSync();
+  }
+  async function gSend(op) {
+    if (op.type === "delete") return gApply((await gApi(`/items/${op.id}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } })).items);
+    if (op.type === "update") return gApply((await gApi(`/items/${op.id}`, { method: "PUT", body: op.body })).items);
+    const text = op.item;
+    const { items } = await gApi("/items", { method: "POST", body: { item: text } });
+    // The newest matching row is the one just added. Later changes to it follow as their own steps.
+    const id = Math.max(...items.filter((item) => item.item === text).map((item) => item.id));
+    const body = {};
+    if (op.item !== text) body.item = op.item;
+    if (op.checked) body.checked = true;
+    const next = op.removed ? { type: "delete", id } : Object.keys(body).length ? { type: "update", id, body } : null;
+    if (next) gState.queue.splice(1, 0, next);
+    gApply(items);
+  }
+  async function gSync() {
+    await gRestore();
+    if (gState.flushing || !online || !state.token || !gState.queue.length) return;
+    const session = gState.session;
+    gState.flushing = true;
+    while (online && gState.queue.length && session === gState.session) {
+      const op = gState.queue[0];
+      gState.inflight = op;
+      if (gState.offlineData) {
+        gState.note = "sync";
+        gState.eta = Math.max(1, Math.ceil((gState.queue.length * gState.average) / 1000));
+        gRender();
+      }
+      const started = Date.now();
+      try {
+        await gSend(op);
+      } catch (error) {
+        if (session !== gState.session) return;
+        // No connection or a server fault: keep the change and try again later.
+        if (!error.status || error.status >= 500) {
+          gState.offlineData = true;
+          gState.note = "local";
+          showError(error.message);
+          break;
+        }
+        // The server refused this change (404 means the item is already gone).
+        if (error.status !== 404) showError(op.item ? `${error.message} (${op.item})` : error.message);
+      }
+      if (session !== gState.session) return;
+      gState.average = Date.now() - started;
+      gState.queue.shift();
+      gKeep();
+      gRender();
+    }
+    if (session !== gState.session) return;
+    gState.inflight = null;
+    gState.flushing = false;
+    if (!gState.queue.length && gState.offlineData) {
+      gState.offlineData = false;
+      gState.note = "synced";
+    }
+    gRender();
+  }
+  async function gLoad() {
+    await gSync();
+    gRender();
+    const version = gState.version;
+    if (!online || !state.token || gState.queue.length) return;
+    try {
+      const { items } = await gApi("/items");
+      if (version !== gState.version) return;
+      gApply(items);
+      gRender();
+    } catch (error) {
+      if (error.message && !$("tool-grocery").hidden) showError(error.message);
+    }
+  }
+  setInterval(() => { if (gState.queue.length) gSync(); }, 30000);
   function gShow(id) {
     const on = id === "grocery";
     $("tool-grocery").hidden = !on;
@@ -770,7 +888,7 @@
   }
   function gReset() {
     gState.session += 1;
-    Object.assign(gState, { items: [], view: "unsorted", draft: null, loaded: false, busy: false, saving: false, deleteId: null });
+    Object.assign(gState, { items: [], queue: [], others: {}, view: "sorted", draft: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", busy: false, deleteId: null });
     gRender();
   }
 
@@ -788,7 +906,6 @@
     const box = el("input");
     box.type = "checkbox";
     box.checked = Boolean(item.checked);
-    box.disabled = !online || !state.token;
     box.setAttribute("aria-label", item.item);
     box.addEventListener("change", () => gCheck(item, box.checked));
     return box;
@@ -813,7 +930,7 @@
     const main = el("div", "g-main");
     main.append(input);
     const acts = el("div", "g-acts");
-    acts.append(gButton("check", "Save", gSave, !online || gState.saving), gButton("close", "Cancel", gCancel, false));
+    acts.append(gButton("check", "Save", gSave, false), gButton("close", "Cancel", gCancel, false));
     row.append(box, main, acts);
     return row;
   }
@@ -825,10 +942,9 @@
     if (!sorted) {
       if (item.sorted_number) main.append(el("span", "g-num", String(item.sorted_number)));
       const acts = el("div", "g-acts");
-      const off = !online || !state.token;
       acts.append(
-        gButton("edit", "Edit", () => { gState.draft = { id: item.id, text: item.item }; gRender(true); }, off),
-        gButton("trash", "Delete", () => gOpenDelete(item), off)
+        gButton("edit", "Edit", () => { gState.draft = { id: item.id, text: item.item }; gRender(true); }, false),
+        gButton("trash", "Delete", () => gOpenDelete(item), false)
       );
       row.append(acts);
     }
@@ -843,7 +959,7 @@
     list.hidden = sorted;
     wrap.hidden = !sorted;
 
-    const items = [...gState.items].sort((a, b) => a.unsorted_order - b.unsorted_order);
+    const items = gView();
     const typing = document.activeElement?.classList.contains("g-input");
     list.replaceChildren();
     if (gState.draft && gState.draft.id === null) list.append(gDraftRow());
@@ -864,51 +980,37 @@
     });
     const stale = items.some((item) => !item.sorted_number);
     wrap.classList.toggle("stale", stale);
-    sections.inert = stale;
+    sections.inert = stale && online; // offline, checkboxes stay clickable
     $("g-watermark").hidden = !stale;
 
     const left = Math.max(0, Math.ceil((gState.until - Date.now()) / 1000));
     $("g-counter").textContent = String(left);
     $("g-counter").hidden = !sorted || !left;
     $("g-robot").hidden = !sorted || left > 0;
-    $("g-robot").disabled = gState.busy || !online || !state.token || !items.length;
+    $("g-robot").disabled = gState.busy || !online || !state.token || !items.length || gState.queue.length > 0;
     $("g-add").hidden = sorted;
-    $("g-add").disabled = !online || !state.token || !gState.loaded;
+    $("g-add").disabled = !gState.restored;
+
+    const note = $("g-note");
+    const time = gState.eta < 60 ? `${gState.eta}s` : `${Math.floor(gState.eta / 60)}m ${gState.eta % 60}s`;
+    note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[gState.note] || "";
+    note.className = `g-note ${gState.note}`;
   }
 
   function gCancel() {
     gState.draft = null;
     gRender();
   }
-  async function gSave() {
+  function gSave() {
     const draft = gState.draft;
     const text = draft ? draft.text.replace(/\s+/g, " ").trim() : "";
-    if (!text || gState.saving || !online) return;
-    gState.saving = true;
+    if (!text) return;
     showError("");
-    try {
-      const data = draft.id === null
-        ? await gApi("/items", { method: "POST", body: { item: text } })
-        : await gApi(`/items/${draft.id}`, { method: "PUT", body: { item: text } });
-      if (gState.draft === draft) gState.draft = null;
-      gApply(data.items);
-    } catch (error) {
-      showError(error.message);
-    } finally {
-      gState.saving = false;
-      gRender();
-    }
+    gState.draft = null;
+    gChange(draft.id === null ? "add" : "update", draft.id, { item: text });
   }
-  async function gCheck(item, checked) {
-    item.checked = checked ? 1 : 0;
-    gRender();
-    try {
-      await gApi(`/items/${item.id}`, { method: "PUT", body: { checked } });
-      gBackup();
-    } catch (error) {
-      showError(error.message);
-      gLoad();
-    }
+  function gCheck(item, checked) {
+    gChange("update", item.id, { checked });
   }
   async function gSort() {
     if (gState.busy) return;
@@ -942,19 +1044,11 @@
   $("g-deletePhrase").addEventListener("input", () => {
     $("g-deleteConfirm").disabled = $("g-deletePhrase").value.trim() !== DELETE_PHRASE;
   });
-  $("g-deleteForm").addEventListener("submit", async (event) => {
+  $("g-deleteForm").addEventListener("submit", (event) => {
     event.preventDefault();
     if ($("g-deletePhrase").value.trim() !== DELETE_PHRASE) return;
-    $("g-deleteConfirm").disabled = true;
-    try {
-      const data = await gApi(`/items/${gState.deleteId}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } });
-      popClose($("g-deleteModal"));
-      gApply(data.items);
-    } catch (error) {
-      $("g-deleteError").textContent = error.message;
-      $("g-deleteError").hidden = false;
-      $("g-deleteConfirm").disabled = false;
-    }
+    popClose($("g-deleteModal"));
+    gChange("delete", gState.deleteId);
   });
   $("g-sortedTab").addEventListener("click", () => { gState.view = "sorted"; gRender(); });
   $("g-unsortedTab").addEventListener("click", () => { gState.view = "unsorted"; gRender(); });
