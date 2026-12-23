@@ -479,5 +479,5 @@ body:has(.layout.sidebar-collapsed) .dialog.wide { width: calc(100% - var(--rail
 .g-sections { min-height: 100%; padding: 4px 12px 24px; }
 .g-sections h2 { margin-top: 16px; font: 700 1rem 'Montserrat', sans-serif; color: var(--maroon); }
 .g-sorted.stale .g-sections { opacity: 0.3; filter: grayscale(1); }
-.g-watermark { position: absolute; top: 30%; left: 24px; right: 24px; text-align: center; font: 700 1.1rem/1.6 'Montserrat', sans-serif; color: var(--ink); pointer-events: none; }
+.g-watermark { position: fixed; top: 50%; left: 24px; right: 24px; transform: translateY(-50%); z-index: 1; text-align: center; font: 700 1.1rem/1.6 'Montserrat', sans-serif; color: var(--ink); pointer-events: none; }
 .g-empty { padding: 24px 0; color: #777; text-align: center; }
