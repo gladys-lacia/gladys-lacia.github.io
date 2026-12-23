@@ -202,6 +202,7 @@
     $("soon").hidden = translating;
     $("soon").textContent = `${label} is not built yet.`;
     gShow(id);
+    mShow(id);
     closeMenus();
     applyOffline();
   }
@@ -671,6 +672,7 @@
     [loginView, sidebar, $("topEnd"), $("translateBar"), $("main")].forEach((node) => { node.inert = blocked; });
     if (!blocked) sidebar.inert = !sidebar.classList.contains("open");
     else { popCloseAll(); closeMenus(); document.activeElement.blur(); }
+    mRender();
   }
 
   function setOnline(value) {
@@ -757,7 +759,7 @@
       const saved = local ? await read("readGrocery") : null;
       const waiting = local ? await read("readQueue") : null;
       if (session !== gState.session) return;
-      if (saved?.user === gUser()) gState.items = saved.items;
+      if (saved?.user === gUser()) { gState.items = saved.items; gState.hasBackup = true; }
       gState.others = waiting || {};
       gState.queue = gState.others[gUser()] || [];
       if (gState.queue.length) { gState.offlineData = true; gState.note = "local"; }
@@ -768,6 +770,8 @@
   function gApply(items) {
     gState.items = items;
     gState.version += 1;
+    gState.hasBackup = true;
+    gState.unreachable = false;
     gBackup();
   }
   // The list on screen: the copy from D1 with the waiting changes applied.
@@ -876,6 +880,7 @@
       gRender();
     } catch (error) {
       if (error.message && !$("tool-grocery").hidden) showError(error.message);
+      if (error.message && !error.status) { gState.unreachable = true; gRender(); }
     }
   }
   setInterval(() => { if (gState.queue.length) gSync(); }, 30000);
@@ -890,7 +895,7 @@
   }
   function gReset() {
     gState.session += 1;
-    Object.assign(gState, { items: [], queue: [], others: {}, view: "sorted", draft: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", busy: false, deleteId: null });
+    Object.assign(gState, { hasBackup: false, unreachable: false, items: [], queue: [], others: {}, view: "sorted", draft: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", busy: false, deleteId: null });
     gRender();
   }
 
@@ -999,6 +1004,7 @@
     const time = gState.eta < 60 ? `${gState.eta}s` : `${Math.floor(gState.eta / 60)}m ${gState.eta % 60}s`;
     note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[gState.note] || "";
     note.className = `g-note ${gState.note}`;
+    mRender();
   }
 
   function gCancel() {
@@ -1062,6 +1068,73 @@
     $("g-unsorted").scrollTop = 0;
   });
   $("g-robot").addEventListener("click", gSort);
+
+  /* ---------- Eisenhower Matrix ---------- */
+
+  const mState = { view: "eye", blank: false };
+  const mSource = $("m-source");
+
+  function mShow(id) {
+    const on = id === "matrix";
+    $("tool-matrix").hidden = !on;
+    $("matrixBar").hidden = !on;
+    if (!on) return;
+    showError("");
+    gLoad();
+  }
+  function mList(tag, items) {
+    const list = el(tag, "m-list");
+    items.forEach((item) => list.append(el("li", item.checked ? "done" : "", item.item)));
+    return list;
+  }
+  // Shows only what localdata-grocerylist.json holds (gState.items).
+  function mRender() {
+    const on = !appView.hidden && !$("tool-matrix").hidden;
+    const blank = on && gState.restored && !gState.hasBackup && (!online || !state.token || gState.unreachable);
+    if (blank && online && !state.token) { showLogin("Log in again to use Eisenhower Matrix."); return; }
+    if (blank || mState.blank) {
+      mState.blank = blank;
+      $("m-blank").hidden = !blank;
+      document.body.classList.toggle("no-data", blank);
+      [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
+      sidebar.inert = blank || !sidebar.classList.contains("open");
+    }
+    if (!on) return;
+
+    const grocery = mSource.value === "grocery";
+    $("soon").hidden = grocery;
+    $("soon").textContent = "Task is not built yet.";
+    const box = $("tool-matrix");
+    box.hidden = false;
+    box.replaceChildren();
+    document.querySelectorAll("#matrixBar [data-view]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === mState.view)));
+    if (!grocery) return;
+
+    const items = [...gState.items].sort((a, b) => a.unsorted_order - b.unsorted_order);
+    const groups = G_SECTIONS.map((name, index) => items.filter((item) => item.sorted_number === index + 1));
+    if (mState.view === "eye") {
+      const grid = el("div", "m-grid");
+      let start = 1;
+      groups.forEach((group, index) => {
+        const card = el("section", "m-card");
+        const list = mList("ol", group);
+        list.start = start;
+        start += group.length;
+        card.append(el("h2", "", G_SECTIONS[index]), list);
+        grid.append(card);
+      });
+      box.append(grid);
+    } else {
+      const index = Number(mState.view) - 1;
+      const single = el("div", "m-single");
+      single.append(el("h2", "", G_SECTIONS[index]), mList("ul", groups[index]));
+      box.append(single);
+    }
+  }
+  mSource.addEventListener("change", mRender);
+  document.querySelectorAll("#matrixBar [data-view]").forEach((button) => {
+    button.addEventListener("click", () => { mState.view = button.dataset.view; mRender(); });
+  });
 
   /* Copy the unchecked items (offline only) */
   function gCopyText() {
