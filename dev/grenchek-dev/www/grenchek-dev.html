@@ -63,6 +63,17 @@
         <button id="g-add" class="ic" type="button" aria-label="Add" title="Add"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
     </div>
+    <div id="taskBar" class="g-bar" hidden>
+      <button id="k-sortedTab" class="ic" type="button" aria-label="Sorted" title="Sorted" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sorted"/></svg></button>
+      <button id="k-unsortedTab" class="ic" type="button" aria-label="Unsorted" title="Unsorted" aria-pressed="true"><svg aria-hidden="true"><use href="#i-unsorted"/></svg></button>
+      <span id="k-note" class="g-note" role="status"></span>
+      <div class="g-end">
+        <button id="k-copy" class="ic" type="button" aria-label="Copy" title="Copy" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <button id="k-robot" class="ic" type="button" aria-label="Sort with AI" title="Sort with AI" hidden><svg aria-hidden="true"><use href="#i-robot"/></svg></button>
+        <span id="k-counter" class="g-counter" role="timer" hidden></span>
+        <button id="k-add" class="ic" type="button" aria-label="Add" title="Add"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </div>
+    </div>
     <div id="translateBar">
       <div class="drop">
         <button id="tabButton" type="button" aria-expanded="false"><span id="t-convTitle"></span></button>
@@ -86,6 +97,13 @@
       <div id="g-sorted" class="g-sorted" hidden>
         <div id="g-sections" class="g-sections"></div>
         <p id="g-watermark" class="g-watermark" hidden>There are some items that haven't been sorted by the AI yet. Please click the AI button to sort the unsorted items.</p>
+      </div>
+    </div>
+    <div class="tool" id="tool-task" hidden>
+      <ul id="k-unsorted" class="g-list"></ul>
+      <div id="k-sorted" class="g-sorted" hidden>
+        <div id="k-sections" class="g-sections"></div>
+        <p id="k-watermark" class="g-watermark" hidden>There are some items that haven't been sorted by the AI yet. Please click the AI button to sort the unsorted items.</p>
       </div>
     </div>
     <div class="tool convo" id="tool-translate">
@@ -156,6 +174,37 @@
     <div class="acts">
       <button class="btn plain" type="button" data-close>Cancel</button>
       <button id="g-deleteConfirm" class="btn dng" type="submit" disabled>Delete item</button>
+    </div>
+  </form>
+</div>
+
+<!-- Delete task item confirmation -->
+<div class="modal full del" id="k-deleteModal" hidden>
+  <div class="backdrop" data-close></div>
+  <form class="dialog narrow" id="k-deleteForm" role="dialog" aria-modal="true" aria-labelledby="k-deleteTitle">
+    <h2 id="k-deleteTitle">Delete this item?</h2>
+    <p>This permanently deletes the item, including from the database.</p>
+    <label class="f">Type DELETE to confirm
+      <input id="k-deletePhrase" type="text" autocomplete="off">
+    </label>
+    <p id="k-deleteError" class="form-error" role="alert" hidden></p>
+    <div class="acts">
+      <button class="btn plain" type="button" data-close>Cancel</button>
+      <button id="k-deleteConfirm" class="btn dng" type="submit" disabled>Delete item</button>
+    </div>
+  </form>
+</div>
+
+<!-- Type EDIT to confirm -->
+<div class="modal full del" id="editModal" hidden>
+  <div class="backdrop" data-close></div>
+  <form class="dialog narrow" id="editForm" role="dialog" aria-modal="true" aria-label="Type EDIT to confirm">
+    <label class="f">Type EDIT to confirm
+      <input id="editPhrase" type="text" autocomplete="off">
+    </label>
+    <div class="acts">
+      <button class="btn plain" type="button" data-close>Cancel</button>
+      <button id="editConfirm" class="btn" type="submit" disabled>Confirm</button>
     </div>
   </form>
 </div>

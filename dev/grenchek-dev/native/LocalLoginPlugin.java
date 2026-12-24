@@ -45,6 +45,8 @@ public class LocalLoginPlugin extends Plugin {
     private static final String FILE = "local-login.json";
     private static final String GROCERY_FILE = "localdata-grocerylist.json";
     private static final String QUEUE_FILE = "data2sync-grocerylist.json";
+    private static final String TASK_FILE = "localdata-task.json";
+    private static final String TASK_QUEUE_FILE = "data2sync-task.json";
     private static final String ALIAS = "grenchek_local_login";
     private static final int ITERATIONS = 100000;
     private static final long MAX_AGE = 30L * 24 * 60 * 60 * 1000; // 30 days
@@ -229,6 +231,50 @@ public class LocalLoginPlugin extends Plugin {
             call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
         } catch (Exception e) {
             call.reject("No offline grocery changes is saved on this phone.");
+        }
+    }
+
+    @PluginMethod
+    public void saveTask(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), TASK_FILE))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline task list could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readTask(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), TASK_FILE))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline task list is saved on this phone.");
+        }
+    }
+
+    @PluginMethod
+    public void saveTaskQueue(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), TASK_QUEUE_FILE))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline task changes could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readTaskQueue(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), TASK_QUEUE_FILE))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline task changes is saved on this phone.");
         }
     }
 
