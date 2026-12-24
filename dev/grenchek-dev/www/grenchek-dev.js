@@ -1647,21 +1647,17 @@
     if (blank || pBlocked) [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
     pBlocked = blank;
   }
-  // The timer status is kept on this phone (updated every second) and, at each change, in the task itself:
-  // grenchek-app-task when online, data2sync-task.json while offline.
+  // The timer status is kept in the task itself: grenchek-app-task when online, data2sync-task.json while offline.
   let pHeld = 0;      // when the status the timer now holds was saved
   let pSent = "";     // last change recorded with the task
-  const pKey = () => `grenchekPomodoro:${kUser()}`;
-  const pStarted = (item) => pLog(item).find((e) => e.event === "start")?.at;
   const pParse = (text) => { try { return JSON.parse(text); } catch { return null; } };
   const pSign = (s) => `${s.number}|${s.phase}|${s.paused}`;
   function pResume() {
     if (!kState.restored) { pHeld = 0; pSent = ""; return; }
     const item = pItem();
     if (!item || !pOpen(item)) return;
-    const local = pParse(store.get(pKey()));
-    const best = [local?.start === pStarted(item) ? local : null, pParse(item.pomodoro_state)]
-      .filter(Boolean).sort((a, b) => (b.saved || 1) - (a.saved || 1))[0];
+    store.remove(`grenchekPomodoro:${kUser()}`);   // clears the copy kept by the earlier version
+    const best = pParse(item.pomodoro_state);
     if (!best || (best.saved || 1) <= pHeld) return;
     pHeld = best.saved || 1;
     pSent = pSign(best);
@@ -1672,13 +1668,14 @@
     if (!item || !pOpen(item)) return;
     const state = { ...window.grenchekPomodoro.get(), saved: Date.now() };
     pHeld = state.saved;
-    store.set(pKey(), JSON.stringify({ start: pStarted(item), ...state }));
     if (!force && pSign(state) === pSent) return;
     pSent = pSign(state);
     kChange("update", item.id, { state });
   }
   // Records the time left just before logging out.
   logoutButton.addEventListener("click", () => pKeep(true), true);
+  // Also records it when the app is sent to the background, before Android can close it.
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pKeep(true); });
   function pRender() {
     pResume();
     pBlank();
