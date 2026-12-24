@@ -1642,7 +1642,25 @@
     if (blank || pBlocked) [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
     pBlocked = blank;
   }
+  // The timer status is kept on this phone, so it survives logging out and closing the app.
+  let pLoaded = false;
+  const pKey = () => `grenchekPomodoro:${kUser()}`;
+  const pStarted = (item) => pLog(item).find((e) => e.event === "start")?.at;
+  function pResume() {
+    if (!kState.restored) { pLoaded = false; return; }
+    const item = pItem();
+    if (pLoaded || !item) return;
+    pLoaded = true;
+    let saved = null;
+    try { saved = JSON.parse(store.get(pKey())); } catch { /* nothing saved */ }
+    if (pOpen(item) && saved?.start === pStarted(item)) window.grenchekPomodoro.restore(saved);
+  }
+  function pKeep() {
+    const item = pItem();
+    if (pLoaded && item && pOpen(item)) store.set(pKey(), JSON.stringify({ start: pStarted(item), ...window.grenchekPomodoro.get() }));
+  }
   function pRender() {
+    pResume();
     pBlank();
     const item = pItem();
     $("p-title").textContent = item ? item.item : "";
@@ -1659,7 +1677,7 @@
   }
   window.grenchekHasTask = () => Boolean(pItem());
   window.grenchekHook = (name) => {
-    if (name === "render") { pRender(); return; }
+    if (name === "render") { pKeep(); pRender(); return; }
     const item = pItem();
     if (!item || (name === "start" && pOpen(item))) return;
     kChange("update", item.id, { log: pEntry(name) });

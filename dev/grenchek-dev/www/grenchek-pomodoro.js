@@ -429,7 +429,36 @@
       setStatus("You chose to continue your long break. The timer is still running.");
     });
 
-    window.grenchekPomodoro = { reset: () => resetSession(), ready: () => phase === "ready" };
+    window.grenchekPomodoro = {
+      reset: () => resetSession(),
+      ready: () => phase === "ready",
+      get: () => ({ number: pomodoroNumber, phase, remaining: remainingSeconds, longBreak: selectedLongBreakSeconds }),
+      restore: (saved) => {
+        stopInterval();
+        pomodoroNumber = saved.number;
+        phase = saved.phase;
+        remainingSeconds = saved.remaining;
+        selectedLongBreakSeconds = saved.longBreak;
+        isPaused = phase === "focus";   // a focus session comes back paused
+        pomodoroSessionStarted = true;
+        const panels = { ready: readyPanel, focus: focusControls, next: nextPomodoroPanel, longBreakChoice: longBreakPanel,
+          longBreak: longBreakControls, focusAlarm: alarmPanel, breakAlarm: alarmPanel, longBreakAlarm: alarmPanel };
+        showOnly(panels[phase] || null);
+        setStatus(isPaused ? "Focus timer and focus sound paused. Choose Resume to continue." : "");
+        if (phase === "focus") {
+          focusAudio.src = window.POMODORO_AUDIO[Math.min(pomodoroNumber, 4)];
+          startCountdown(beginFocusAlarm);
+        } else if (phase === "shortBreak") {
+          playFocusSound();
+          startCountdown(beginBreakAlarm);
+        } else if (phase === "longBreak") {
+          startCountdown(beginLongBreakAlarm);
+        } else if (panels[phase] === alarmPanel) {
+          playAudio(alarmAudio, "Alarm sound");
+        }
+        render();
+      }
+    };
     showOnly(readyPanel);
     render();
   }
