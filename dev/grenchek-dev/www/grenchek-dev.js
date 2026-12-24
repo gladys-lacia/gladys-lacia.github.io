@@ -967,6 +967,7 @@
         gButton("edit", "Edit", () => { gState.draft = { id: item.id, text: item.item }; gRender(true); }, false),
         gButton("trash", "Delete", () => gOpenDelete(item), false)
       );
+      editGate(acts.firstChild, item);   // the edit button
       row.append(acts);
     }
     return row;
@@ -1481,6 +1482,7 @@
         kButton("edit", "Edit", () => { kState.draft = { id: item.id, text: item.item }; kRender(true); }, false),
         kButton("trash", "Delete", () => kOpenDelete(item), pOpen(item))
       );
+      editGate(acts.firstChild, item);   // the edit button
       row.append(acts);
     }
     return row;
@@ -1671,13 +1673,14 @@
   /* ---------- Type EDIT to confirm ---------- */
   const EDIT_PHRASE = "EDIT";
   let editAction = null;
-  // Capture phase: runs before the button's own click listener, and holds it back while a sorting number exists.
-  function editGate(id, view, items, open) {
-    $(id).addEventListener("click", (event) => {
-      if (view() === "unsorted" || !items().some((item) => item.sorted_number || item.done)) return;
+  // Capture phase: runs before the edit button's own click listener, and holds it back until EDIT is confirmed.
+  function editGate(button, item) {
+    let confirmed = false;
+    button.addEventListener("click", (event) => {
+      if (confirmed || !(item.sorted_number || item.done)) { confirmed = false; return; }
       event.stopImmediatePropagation();
       closeMenus();
-      editAction = open;
+      editAction = () => { confirmed = true; button.click(); };
       $("editPhrase").value = "";
       $("editConfirm").disabled = true;
       popOpen($("editModal"), $("editPhrase"));
@@ -1692,8 +1695,6 @@
     popClose($("editModal"));
     editAction();
   });
-  editGate("g-unsortedTab", () => gState.view, gView, () => { gState.view = "unsorted"; gRender(); });
-  editGate("k-unsortedTab", () => kState.view, () => kView(), () => { kState.view = "unsorted"; kRender(); });
 
   setSidebar(false);
   if (state.token) showApp();
