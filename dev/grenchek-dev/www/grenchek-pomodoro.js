@@ -40,24 +40,24 @@
     const focusAudio = new Audio();
     const alarmAudio = new Audio(window.POMODORO_AUDIO.alarm);
 
-    /* const FOCUS_SECONDS = 25 * 60;
+    const FOCUS_SECONDS = 25 * 60;
     const SHORT_BREAK_SECONDS = 5 * 60;
     let pomodoroNumber = 1;
     let phase = "ready";
     let remainingSeconds = FOCUS_SECONDS;
     let intervalId = null;
     let isPaused = false;
-    let selectedLongBreakSeconds = 15 * 60; */
+    let selectedLongBreakSeconds = 15 * 60;
 
     /* test mode */
-    const FOCUS_SECONDS = 5;
+    /* const FOCUS_SECONDS = 5;
     const SHORT_BREAK_SECONDS = 2;
     let pomodoroNumber = 1;
     let phase = "ready";
     let remainingSeconds = FOCUS_SECONDS;
     let intervalId = null;
     let isPaused = false;
-    let selectedLongBreakSeconds = 7;
+    let selectedLongBreakSeconds = 7; */
 
     let pomodoroSessionStarted = false;
     let lastTickTime = 0; /* added */
