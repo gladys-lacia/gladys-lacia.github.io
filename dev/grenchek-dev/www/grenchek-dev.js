@@ -686,6 +686,7 @@
     if (!blocked) sidebar.inert = !sidebar.classList.contains("open");
     else { popCloseAll(); closeMenus(); document.activeElement.blur(); }
     mRender();
+    pRender();
   }
 
   function setOnline(value) {
@@ -1632,7 +1633,17 @@
     return `${local}${offset < 0 ? "-" : "+"}${two(Math.abs(offset) / 60)}:${two(Math.abs(offset) % 60)}`;
   }
   const pEntry = (event) => ({ event, at: pStamp(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  let pBlocked = false;
+  // Blurs everything but the tool button and title until a task is checked.
+  function pBlank() {
+    const blank = !appView.hidden && !$("tool-pomodoro").hidden && kState.restored && !pItem();
+    $("p-blank").hidden = !blank;
+    document.body.classList.toggle("no-task", blank);
+    if (blank || pBlocked) [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
+    pBlocked = blank;
+  }
   function pRender() {
+    pBlank();
     const item = pItem();
     $("p-title").textContent = item ? item.item : "";
     $("p-end").hidden = !(pOpen(item) && window.grenchekPomodoro.ready());
@@ -1641,7 +1652,7 @@
     const on = id === "pomodoro";
     $("tool-pomodoro").hidden = !on;
     $("pomodoroBar").hidden = !on;
-    if (!on) return;
+    if (!on) { pBlank(); return; }
     $("soon").hidden = true;
     showError("");
     kLoad();
