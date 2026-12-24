@@ -1447,7 +1447,7 @@
   }
   const kGrow = (node) => { node.style.height = "auto"; node.style.height = `${node.scrollHeight + 2}px`; };
   function kDraftRow(item) {
-    const row = el("li", item.done ? "g-row done" : "g-row");
+    const row = el("li", "g-row");
     const box = el("input");
     box.type = "checkbox";
     box.disabled = true;
@@ -1470,7 +1470,7 @@
     return row;
   }
   function kRow(item, sorted) {
-    const row = el("li", "g-row");
+    const row = el("li", item.done ? "g-row done" : "g-row");
     const main = el("div", "g-main");
     main.append(el("span", "g-text", item.item));
     if (!item.done) row.append(kCheckbox(item));
