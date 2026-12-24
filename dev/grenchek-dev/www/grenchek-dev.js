@@ -1301,7 +1301,7 @@
     let items = kState.items.map((item) => ({ ...item }));
     kState.queue.forEach((op) => {
       if (op.type === "add") {
-        if (!op.removed) items.push({ id: op.key, item: op.item, checked: op.done ? 0 : op.checked, sorted_number: null, done: op.done, pomodoro_log: JSON.stringify(op.logs || []) });
+        if (!op.removed) items.push({ id: op.key, item: op.item, checked: op.done ? 0 : op.checked, sorted_number: null, done: op.done, pomodoro_log: JSON.stringify(op.logs || []), pomodoro_state: JSON.stringify(op.state || null) });
       } else if (op.type === "delete") {
         items = items.filter((item) => item.id !== op.id);
       } else {
@@ -1311,6 +1311,7 @@
         if (op.body.checked !== undefined) item.checked = Number(op.body.checked);
         if (op.body.log) item.pomodoro_log = JSON.stringify([...pLog(item), op.body.log]);
         if (op.body.done) { item.done = 1; item.checked = 0; }
+        if (op.body.state) item.pomodoro_state = JSON.stringify(op.body.state);
       }
     });
     return items.sort((a, b) => a.item.localeCompare(b.item, undefined, { sensitivity: "base" }));
@@ -1324,11 +1325,14 @@
       if (type === "update") {
         if (body.log) (added.logs ||= []).push(body.log);
         if (body.done) added.done = 1;
+        if (body.state) added.state = body.state;
         if (body.item !== undefined) added.item = body.item;
         if (body.checked !== undefined) added.checked = Number(body.checked);
       } else if (added === kState.inflight) added.removed = true;
       else kState.queue.splice(kState.queue.indexOf(added), 1);
     } else {
+      // Only the newest waiting timer status is needed.
+      if (body?.state) kState.queue = kState.queue.filter((op) => op === kState.inflight || !(op.id === id && op.body?.state));
       kState.queue.push({ type, id, body });
     }
     if (!online || !state.token) { kState.offlineData = true; kState.note = "local"; }
@@ -1351,6 +1355,7 @@
     if (next) kState.queue.splice(1, 0, next);
     const logs = (op.logs || []).map((log) => ({ type: "update", id, body: { log, done: log.event === "end" } }));
     if (!op.removed) kState.queue.splice(next ? 2 : 1, 0, ...logs);
+    if (!op.removed && op.state) kState.queue.push({ type: "update", id, body: { state: op.state } });
     kApply(items);
   }
   async function kSync() {
@@ -1642,23 +1647,38 @@
     if (blank || pBlocked) [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
     pBlocked = blank;
   }
-  // The timer status is kept on this phone, so it survives logging out and closing the app.
-  let pLoaded = false;
+  // The timer status is kept on this phone (updated every second) and, at each change, in the task itself:
+  // grenchek-app-task when online, data2sync-task.json while offline.
+  let pHeld = 0;      // when the status the timer now holds was saved
+  let pSent = "";     // last change recorded with the task
   const pKey = () => `grenchekPomodoro:${kUser()}`;
   const pStarted = (item) => pLog(item).find((e) => e.event === "start")?.at;
+  const pParse = (text) => { try { return JSON.parse(text); } catch { return null; } };
+  const pSign = (s) => `${s.number}|${s.phase}|${s.paused}`;
   function pResume() {
-    if (!kState.restored) { pLoaded = false; return; }
+    if (!kState.restored) { pHeld = 0; pSent = ""; return; }
     const item = pItem();
-    if (pLoaded || !item) return;
-    pLoaded = true;
-    let saved = null;
-    try { saved = JSON.parse(store.get(pKey())); } catch { /* nothing saved */ }
-    if (pOpen(item) && saved?.start === pStarted(item)) window.grenchekPomodoro.restore(saved);
+    if (!item || !pOpen(item)) return;
+    const local = pParse(store.get(pKey()));
+    const best = [local?.start === pStarted(item) ? local : null, pParse(item.pomodoro_state)]
+      .filter(Boolean).sort((a, b) => (b.saved || 1) - (a.saved || 1))[0];
+    if (!best || (best.saved || 1) <= pHeld) return;
+    pHeld = best.saved || 1;
+    pSent = pSign(best);
+    window.grenchekPomodoro.restore(best);
   }
-  function pKeep() {
+  function pKeep(force) {
     const item = pItem();
-    if (pLoaded && item && pOpen(item)) store.set(pKey(), JSON.stringify({ start: pStarted(item), ...window.grenchekPomodoro.get() }));
+    if (!item || !pOpen(item)) return;
+    const state = { ...window.grenchekPomodoro.get(), saved: Date.now() };
+    pHeld = state.saved;
+    store.set(pKey(), JSON.stringify({ start: pStarted(item), ...state }));
+    if (!force && pSign(state) === pSent) return;
+    pSent = pSign(state);
+    kChange("update", item.id, { state });
   }
+  // Records the time left just before logging out.
+  logoutButton.addEventListener("click", () => pKeep(true), true);
   function pRender() {
     pResume();
     pBlank();

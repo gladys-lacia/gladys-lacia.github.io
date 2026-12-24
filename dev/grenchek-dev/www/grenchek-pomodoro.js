@@ -432,7 +432,7 @@
     window.grenchekPomodoro = {
       reset: () => resetSession(),
       ready: () => phase === "ready",
-      get: () => ({ number: pomodoroNumber, phase, remaining: remainingSeconds, longBreak: selectedLongBreakSeconds }),
+      get: () => ({ paused: isPaused, number: pomodoroNumber, phase, remaining: remainingSeconds, longBreak: selectedLongBreakSeconds }),
       restore: (saved) => {
         stopInterval();
         pomodoroNumber = saved.number;
