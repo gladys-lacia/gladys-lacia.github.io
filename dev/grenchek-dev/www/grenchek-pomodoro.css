@@ -311,3 +311,4 @@
 .p-title { padding: 12px; text-align: center; font: 700 1.2rem 'Montserrat', sans-serif; color: var(--maroon); overflow-wrap: anywhere; }
 .no-task .top .stitle-row.front { position: relative; z-index: 50; }
 .no-task .tool-menu { z-index: 60; }
+#pomodoroBar .g-end { margin-left: 0; }
