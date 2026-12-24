@@ -182,6 +182,7 @@
     state.user = "";
     gReset();
     kReset();
+    window.grenchekPomodoro.reset();
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
     [tMessagesEl, tTabList, tModeSelect, tConvTitle, $("sideTabs")].forEach((node) => node.replaceChildren());
@@ -208,6 +209,7 @@
     gShow(id);
     mShow(id);
     kShow(id);
+    pShow(id);
     closeMenus();
     applyOffline();
   }
@@ -661,9 +663,9 @@
     gRender();
     gTimes();
     kRender();
-    if (online && !appView.hidden && !$("tool-task").hidden && !state.token) {
+    if (online && !appView.hidden && (!$("tool-task").hidden || !$("tool-pomodoro").hidden) && !state.token) {
       setSidebar(false);
-      showLogin("Log in again to use Task.");
+      showLogin($("tool-task").hidden ? "Log in again to use Pomodoro." : "Log in again to use Task.");
       return;
     }
     if (online && !appView.hidden && !$("tool-grocery").hidden && !state.token) {
@@ -1297,7 +1299,7 @@
     let items = kState.items.map((item) => ({ ...item }));
     kState.queue.forEach((op) => {
       if (op.type === "add") {
-        if (!op.removed) items.push({ id: op.key, item: op.item, checked: op.checked, sorted_number: null });
+        if (!op.removed) items.push({ id: op.key, item: op.item, checked: op.done ? 0 : op.checked, sorted_number: null, done: op.done, pomodoro_log: JSON.stringify(op.logs || []) });
       } else if (op.type === "delete") {
         items = items.filter((item) => item.id !== op.id);
       } else {
@@ -1305,6 +1307,8 @@
         if (!item) return;
         if (op.body.item !== undefined && op.body.item !== item.item) { item.item = op.body.item; item.sorted_number = null; }
         if (op.body.checked !== undefined) item.checked = Number(op.body.checked);
+        if (op.body.log) item.pomodoro_log = JSON.stringify([...pLog(item), op.body.log]);
+        if (op.body.done) { item.done = 1; item.checked = 0; }
       }
     });
     return items.sort((a, b) => a.item.localeCompare(b.item, undefined, { sensitivity: "base" }));
@@ -1316,6 +1320,8 @@
       kState.queue.push({ type, key: -(Date.now() + Math.random()), item: body.item, checked: 0 });
     } else if (added) {
       if (type === "update") {
+        if (body.log) (added.logs ||= []).push(body.log);
+        if (body.done) added.done = 1;
         if (body.item !== undefined) added.item = body.item;
         if (body.checked !== undefined) added.checked = Number(body.checked);
       } else if (added === kState.inflight) added.removed = true;
@@ -1341,6 +1347,8 @@
     if (op.checked) body.checked = true;
     const next = op.removed ? { type: "delete", id } : Object.keys(body).length ? { type: "update", id, body } : null;
     if (next) kState.queue.splice(1, 0, next);
+    const logs = (op.logs || []).map((log) => ({ type: "update", id, body: { log, done: log.event === "end" } }));
+    if (!op.removed) kState.queue.splice(next ? 2 : 1, 0, ...logs);
     kApply(items);
   }
   async function kSync() {
@@ -1431,14 +1439,14 @@
     const box = el("input");
     box.type = "checkbox";
     box.checked = Boolean(item.checked);
-    box.disabled = !item.checked && kView().some((entry) => entry.checked);   // only one task can be checked
+    box.disabled = (!item.checked && kView().some((entry) => entry.checked)) || kView().some(pOpen);   // only one task can be checked
     box.setAttribute("aria-label", item.item);
     box.addEventListener("change", () => kCheck(item, box.checked));
     return box;
   }
   const kGrow = (node) => { node.style.height = "auto"; node.style.height = `${node.scrollHeight + 2}px`; };
   function kDraftRow(item) {
-    const row = el("li", "g-row");
+    const row = el("li", item.done ? "g-row done" : "g-row");
     const box = el("input");
     box.type = "checkbox";
     box.disabled = true;
@@ -1464,13 +1472,14 @@
     const row = el("li", "g-row");
     const main = el("div", "g-main");
     main.append(el("span", "g-text", item.item));
-    row.append(kCheckbox(item), main);
+    if (!item.done) row.append(kCheckbox(item));
+    row.append(main);
     if (!sorted) {
       if (item.sorted_number) main.append(el("span", "g-num", String(item.sorted_number)));
       const acts = el("div", "g-acts");
       acts.append(
         kButton("edit", "Edit", () => { kState.draft = { id: item.id, text: item.item }; kRender(true); }, false),
-        kButton("trash", "Delete", () => kOpenDelete(item), false)
+        kButton("trash", "Delete", () => kOpenDelete(item), pOpen(item))
       );
       row.append(acts);
     }
@@ -1524,6 +1533,7 @@
     note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[kState.note] || "";
     note.className = `g-note ${kState.note}`;
     mRender();
+    pRender();
   }
 
   function kCancel() {
@@ -1590,7 +1600,7 @@
 
   /* Copy the unchecked items (offline only) */
   function kCopyText() {
-    const items = kView().filter((item) => !item.checked);
+    const items = kView().filter((item) => !item.checked && !item.done);
     return [["A.", 1], ["B.", 2], ["C.", 3], ["D.", 4], ["Unsorted Items", null]].map(([heading, number]) =>
       [heading, ...items.filter((item) => (item.sorted_number || null) === number).map((item) => `- ${item.item}`)].join("\n")
     ).join("\n");
@@ -1606,13 +1616,65 @@
     }
   });
 
+  /* ---------- Pomodoro ---------- */
+  const END_PHRASE = "END POMODORO";
+  const pLog = (item) => JSON.parse(item?.pomodoro_log || "[]");
+  const pOpen = (item) => pLog(item).some((e) => e.event === "start") && !pLog(item).some((e) => e.event === "end");
+  const pItem = () => kView().find((item) => item.checked);
+  // Local date and time with the user's UTC offset.
+  function pStamp() {
+    const now = new Date();
+    const offset = -now.getTimezoneOffset();
+    const two = (n) => String(Math.floor(n)).padStart(2, "0");
+    const local = new Date(now.getTime() + offset * 60000).toISOString().slice(0, 19);
+    return `${local}${offset < 0 ? "-" : "+"}${two(Math.abs(offset) / 60)}:${two(Math.abs(offset) % 60)}`;
+  }
+  const pEntry = (event) => ({ event, at: pStamp(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  function pRender() {
+    const item = pItem();
+    $("p-title").textContent = item ? item.item : "";
+    $("p-end").hidden = !(pOpen(item) && window.grenchekPomodoro.ready());
+  }
+  function pShow(id) {
+    const on = id === "pomodoro";
+    $("tool-pomodoro").hidden = !on;
+    $("pomodoroBar").hidden = !on;
+    if (!on) return;
+    $("soon").hidden = true;
+    showError("");
+    kLoad();
+  }
+  window.grenchekHasTask = () => Boolean(pItem());
+  window.grenchekHook = (name) => {
+    if (name === "render") { pRender(); return; }
+    const item = pItem();
+    if (!item || (name === "start" && pOpen(item))) return;
+    kChange("update", item.id, { log: pEntry(name) });
+  };
+  $("p-end").addEventListener("click", () => {
+    $("p-endPhrase").value = "";
+    $("p-endConfirm").disabled = true;
+    popOpen($("p-endModal"), $("p-endPhrase"));
+  });
+  $("p-endPhrase").addEventListener("input", () => {
+    $("p-endConfirm").disabled = $("p-endPhrase").value.trim() !== END_PHRASE;
+  });
+  $("p-endForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const item = pItem();
+    if (!item || $("p-endPhrase").value.trim() !== END_PHRASE) return;
+    popClose($("p-endModal"));
+    kChange("update", item.id, { log: pEntry("end"), done: true });
+    window.grenchekPomodoro.reset();
+  });
+
   /* ---------- Type EDIT to confirm ---------- */
   const EDIT_PHRASE = "EDIT";
   let editAction = null;
   // Capture phase: runs before the button's own click listener, and holds it back while a sorting number exists.
   function editGate(id, view, items, open) {
     $(id).addEventListener("click", (event) => {
-      if (view() === "unsorted" || !items().some((item) => item.sorted_number)) return;
+      if (view() === "unsorted" || !items().some((item) => item.sorted_number || item.done)) return;
       event.stopImmediatePropagation();
       closeMenus();
       editAction = open;
