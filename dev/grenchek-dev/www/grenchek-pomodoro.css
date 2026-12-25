@@ -312,3 +312,8 @@
 .no-task .top .stitle-row.front { position: relative; z-index: 50; }
 .no-task .tool-menu { z-index: 60; }
 #pomodoroBar .g-end { margin-left: 0; }
+
+/* The task title stays in place while the timer card scrolls */
+#tool-pomodoro { display: flex; flex-direction: column; overflow: hidden; }
+#tool-pomodoro > .p-title { flex: 0 0 auto; }
+#tool-pomodoro > .pomodoro-app { flex: 0 1 auto; width: 100%; min-height: 0; overflow-y: auto; }
