@@ -2287,7 +2287,7 @@
   const C_TITLE = "Write down what this is about.";
   const C_CONTENT = "Write the notes here.";
   // skew: Worker server time minus device time, so "today" follows the server in UTC+0.
-  const cClean = () => ({ view: "eye", unit: "Days", skew: 0, items: [], queue: [], others: {}, draft: {}, draftId: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, deleteId: null });
+  const cClean = () => ({ view: "eye", unit: "Years", skew: 0, items: [], queue: [], others: {}, draft: {}, draftId: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, deleteId: null });
   const cState = cClean();
   // kApi adds "/api/task", so this reaches /api/taskcountdown.
   const cApi = (path, options) => kApi(`countdown${path}`, options);
@@ -2417,7 +2417,7 @@
   setInterval(() => { if (cState.queue.length) cSync(); }, 30000);
   function cReset() {
     Object.assign(cState, cClean());
-    cPick("Days");
+    cPick("Years");
   }
   function cShow(id) {
     const on = id === "countdown";
