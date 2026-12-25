@@ -1495,7 +1495,7 @@
       if (item.sorted_number) main.append(el("span", "g-num", String(item.sorted_number)));
       const acts = el("div", "g-acts");
       acts.append(
-        kButton("edit", "Edit", () => { kState.draft = { id: item.id, text: item.item }; kRender(true); }, false),
+        kButton("edit", "Edit", () => { kState.draft = { id: item.id, text: item.item }; kRender(true); }, Boolean(item.done)),
         kButton("trash", "Delete", () => kOpenDelete(item), pOpen(item))
       );
       editGate(acts.firstChild, item);   // the edit button
@@ -1932,6 +1932,11 @@
     if (!text) return;
     showError("");
     rState.draft = null;
+    const old = rView().find((item) => item.id === draft.id);
+    if (old?.checked && old.item !== text) {
+      const { at, tz } = pEntry("check");
+      rChange("update", draft.id, { checked: false, at, tz });
+    }
     rChange(draft.id === null ? "add" : "update", draft.id, { item: text });
   }
   const rMark = () => document.querySelectorAll("#taskTabs button").forEach((button) => button.setAttribute("aria-current", String(button.dataset.taskTab === rState.tab)));
@@ -1989,7 +1994,7 @@
   function editGate(button, item) {
     let confirmed = false;
     button.addEventListener("click", (event) => {
-      if (confirmed || !(item.sorted_number || item.done)) { confirmed = false; return; }
+      if (confirmed || !item.sorted_number) { confirmed = false; return; }
       event.stopImmediatePropagation();
       closeMenus();
       editAction = () => { confirmed = true; button.click(); };
