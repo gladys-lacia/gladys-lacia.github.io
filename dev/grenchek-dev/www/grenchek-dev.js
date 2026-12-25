@@ -145,6 +145,7 @@
     $("m-button").setAttribute("aria-expanded", "false");
     $("c-menu").hidden = true;
     $("c-button").setAttribute("aria-expanded", "false");
+    document.querySelectorAll(".c-date .drop").forEach((node) => { node.lastChild.hidden = true; node.firstChild.setAttribute("aria-expanded", "false"); });
     [[toolMenu, toolButton], [tTabList, tabButton], [modeMenu, modeButton]].forEach(([menu, button]) => {
       menu.hidden = true;
       button.setAttribute("aria-expanded", "false");
@@ -2493,21 +2494,50 @@
   // Month and day selectors on the left, a four-digit year on the right. The draft is "year-month-day".
   function cDateFields(save, cancel, button) {
     const [year = "", month = "", day = ""] = cState.draft.date.split("-");
-    const select = (label, value, options) => {
-      const node = el("select");
-      node.setAttribute("aria-label", label);
-      [["", label], ...options].forEach(([key, text]) => {
-        const option = el("option", "", text);
-        option.value = key;
-        node.append(option);
+    const values = { month, day };
+    // Built like the unit dropdown. Tapping the chosen option again clears it.
+    const drop = (key, label, options) => {
+      const node = el("div", `drop c-${key}`);
+      const toggle = el("button");
+      const menu = el("nav", "tab-menu");
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", "false");
+      menu.setAttribute("aria-label", label);
+      menu.hidden = true;
+      const text = el("span");
+      toggle.append(text);
+      const show = () => {
+        const chosen = options.find(([value]) => value === values[key]);
+        text.textContent = chosen ? chosen[1] : label;
+        [...menu.children].forEach((option) => option.toggleAttribute("aria-current", option.dataset.value === values[key]));
+      };
+      options.forEach(([value, name]) => {
+        const option = el("button", "tab-item");
+        option.type = "button";
+        option.dataset.value = value;
+        option.append(el("span", "tab-title", name));
+        option.addEventListener("click", () => {
+          values[key] = values[key] === value ? "" : value;
+          show();
+          update();
+        });
+        menu.append(option);
       });
-      node.value = value;
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const open = menu.hidden;
+        closeMenus();
+        menu.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+      });
+      show();
+      node.append(toggle, menu);
       return node;
     };
     const two = (n) => String(n).padStart(2, "0");
     const months = Array.from({ length: 12 }, (_, i) => [two(i + 1), new Date(Date.UTC(2000, i, 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long" })]);
-    const monthBox = select("Month", month, months);
-    const dayBox = select("Day", day, Array.from({ length: 31 }, (_, i) => [two(i + 1), String(i + 1)]));
+    const monthBox = drop("month", "Month", months);
+    const dayBox = drop("day", "Day", Array.from({ length: 31 }, (_, i) => [two(i + 1), String(i + 1)]));
     const yearBox = el("input");
     yearBox.type = "text";
     yearBox.inputMode = "numeric";
@@ -2518,17 +2548,15 @@
     yearBox.setAttribute("aria-label", "Year");
     const update = () => {
       yearBox.value = yearBox.value.replace(/\D/g, "");
-      const parts = [yearBox.value, monthBox.value, dayBox.value];
+      const parts = [yearBox.value, values.month, values.day];
       cState.draft.date = parts.some(Boolean) ? parts.join("-") : "";
       button.disabled = !cValid(cState.draft.date);
     };
-    [monthBox, dayBox, yearBox].forEach((node) => {
-      node.addEventListener("input", update);
-      node.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") { event.preventDefault(); if (!button.disabled) save(); }
-        else if (event.key === "Escape") cancel();
-      });
+    yearBox.addEventListener("input", update);
+    yearBox.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); if (!button.disabled) save(); }
     });
+    [monthBox, dayBox, yearBox].forEach((node) => node.addEventListener("keydown", (event) => { if (event.key === "Escape") cancel(); }));
     button.disabled = !cValid(cState.draft.date);
     const fields = el("div", "c-date");
     fields.append(monthBox, dayBox, yearBox);
