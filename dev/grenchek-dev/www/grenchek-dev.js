@@ -2250,7 +2250,7 @@
     const item = nView().find((entry) => entry.checked);
     if (!item) return;
     try {
-      await navigator.clipboard.writeText(`${item.title || N_TITLE}\n${item.content || N_CONTENT}`);
+      await navigator.clipboard.writeText(`# ${item.title || N_TITLE}\n${item.content || N_CONTENT}`);
       icon.setAttribute("href", "#i-check");
       setTimeout(() => icon.setAttribute("href", "#i-copy"), 1500);
     } catch {
