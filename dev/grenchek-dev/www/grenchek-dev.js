@@ -2442,15 +2442,23 @@
     const low = cAdd(from, n * step);
     return n + (to - low) / (cAdd(from, (n + 1) * step) - low);
   }
+  const cToday = () => new Date(new Date(Date.now() + cState.skew).toISOString().slice(0, 10));
+  // The next yearly anniversary, or the date itself if it is still ahead.
+  function cNext(start, today) {
+    let next = start;
+    for (let years = 1; next < today; years += 1) next = cAdd(start, years * 12);
+    return next;
+  }
+  // Time remaining, for sorting. Items without a date stay at the top, where they are added.
+  const cWait = (value) => (value ? cNext(new Date(value), cToday()) - cToday() : -1);
   // Elapsed since the date, and left until its next yearly anniversary (or until the date, if it is still ahead).
   function cLines(value) {
     const unit = cState.unit;
     const name = unit.toLowerCase();
     if (!value) return [`() ${name}`, `() ${name} left`];
-    const today = new Date(new Date(Date.now() + cState.skew).toISOString().slice(0, 10));
+    const today = cToday();
     const start = new Date(value);
-    let next = start;
-    for (let years = 1; next < today; years += 1) next = cAdd(start, years * 12);
+    const next = cNext(start, today);
     const show = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
     let left = cBetween(today, next, unit);
     // Years left is the share of the current anniversary year still to go.
@@ -2482,19 +2490,71 @@
     row.append(box, main, remove);
     return row;
   }
+  // Month and day selectors on the left, a four-digit year on the right. The draft is "year-month-day".
+  function cDateFields(save, cancel, button) {
+    const [year = "", month = "", day = ""] = cState.draft.date.split("-");
+    const select = (label, value, options) => {
+      const node = el("select");
+      node.setAttribute("aria-label", label);
+      [["", label], ...options].forEach(([key, text]) => {
+        const option = el("option", "", text);
+        option.value = key;
+        node.append(option);
+      });
+      node.value = value;
+      return node;
+    };
+    const two = (n) => String(n).padStart(2, "0");
+    const months = Array.from({ length: 12 }, (_, i) => [two(i + 1), new Date(Date.UTC(2000, i, 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long" })]);
+    const monthBox = select("Month", month, months);
+    const dayBox = select("Day", day, Array.from({ length: 31 }, (_, i) => [two(i + 1), String(i + 1)]));
+    const yearBox = el("input");
+    yearBox.type = "text";
+    yearBox.inputMode = "numeric";
+    yearBox.maxLength = 4;
+    yearBox.placeholder = "Year";
+    yearBox.value = year;
+    yearBox.dataset.field = "date";
+    yearBox.setAttribute("aria-label", "Year");
+    const update = () => {
+      yearBox.value = yearBox.value.replace(/\D/g, "");
+      const parts = [yearBox.value, monthBox.value, dayBox.value];
+      cState.draft.date = parts.some(Boolean) ? parts.join("-") : "";
+      button.disabled = !cValid(cState.draft.date);
+    };
+    [monthBox, dayBox, yearBox].forEach((node) => {
+      node.addEventListener("input", update);
+      node.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); if (!button.disabled) save(); }
+        else if (event.key === "Escape") cancel();
+      });
+    });
+    button.disabled = !cValid(cState.draft.date);
+    const fields = el("div", "c-date");
+    fields.append(monthBox, dayBox, yearBox);
+    return fields;
+  }
+  // Empty, or a real date with a four-digit year.
+  function cValid(value) {
+    if (!value) return true;
+    if (!/^[1-9]\d{3}-\d\d-\d\d$/.test(value)) return false;
+    const date = new Date(value);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+  }
   // field is "title", "date" or "content".
   function cPart(item, field) {
     const part = el("div", `n-part n-part-${field}`);
-    const body = el("div", field === "date" ? "c-date" : "n-body");
+    const body = el("div", "n-body");
     const acts = el("div", "g-acts");
     const placeholder = { title: C_TITLE, date: "Date", content: C_CONTENT }[field];
     if (cState.draft[field] === undefined) {
       body.append(el("div", "n-text", field === "date" ? cDateText(item.date) : item[field] || placeholder));
       acts.append(kButton("edit", "Edit", () => { cState.draft[field] = item[field]; cRender(field); }, false));
     } else {
-      const input = el(field === "date" ? "input" : "textarea", field === "date" ? "" : "g-input");
-      if (field === "date") input.type = "date";
-      else { input.rows = 1; input.maxLength = field === "title" ? 200 : 20000; input.placeholder = placeholder; }
+      const input = el("textarea", "g-input");
+      input.rows = 1;
+      input.maxLength = field === "title" ? 200 : 20000;
+      input.placeholder = placeholder;
       input.dataset.field = field;
       input.value = cState.draft[field];
       input.setAttribute("aria-label", placeholder);
@@ -2507,20 +2567,17 @@
         if (text === item[field]) cRender();
         else cChange("update", item.id, { [field]: text });
       };
-      const shown = field === "date" ? el("div", "g-input", cDateText(input.value)) : null;
-      input.addEventListener("input", () => {
-        cState.draft[field] = input.value;
-        if (shown) shown.textContent = cDateText(input.value);
-        else if (field === "title") kGrow(input);
-      });
-      if (shown) input.addEventListener("click", () => { try { input.showPicker(); } catch { /* the picker opens by itself */ } });
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && field !== "content") { event.preventDefault(); save(); }
-        else if (event.key === "Escape") cancel();
-      });
-      if (shown) body.append(shown);
-      body.append(input);
-      acts.append(kButton("check", "Save", save, false), kButton("close", "Cancel", cancel, false));
+      const button = kButton("check", "Save", save, false);
+      if (field === "date") body.append(cDateFields(save, cancel, button));
+      else {
+        input.addEventListener("input", () => { cState.draft[field] = input.value; if (field === "title") kGrow(input); });
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && field === "title") { event.preventDefault(); save(); }
+          else if (event.key === "Escape") cancel();
+        });
+        body.append(input);
+      }
+      acts.append(button, kButton("close", "Cancel", cancel, false));
     }
     part.append(body, acts);
     return part;
@@ -2538,7 +2595,7 @@
     const scrolled = view.querySelector(".n-part-content .n-body")?.scrollTop || 0;
     list.hidden = notes;
     view.hidden = !notes;
-    list.replaceChildren(...items.map((entry) => cRow(entry, Boolean(item))));
+    list.replaceChildren(...[...items].sort((a, b) => cWait(a.date) - cWait(b.date)).map((entry) => cRow(entry, Boolean(item))));
     if (!items.length) list.append(el("li", "g-empty", "No items yet."));
     view.replaceChildren();
     if (notes) {
