@@ -75,6 +75,13 @@
         <button id="k-add" class="ic" type="button" aria-label="Add" title="Add"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
     </div>
+    <div id="routineBar" class="g-bar" hidden>
+      <span id="r-note" class="g-note" role="status"></span>
+      <div class="g-end">
+        <button id="r-copy" class="ic" type="button" aria-label="Copy" title="Copy"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+        <button id="r-add" class="ic" type="button" aria-label="Add" title="Add"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </div>
+    </div>
     <div id="pomodoroBar" class="g-bar" hidden><div class="g-end"><button id="p-end" class="ic" type="button" aria-label="End" title="End" hidden><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 5h10v10H5z"/></svg></button></div></div>
     <div id="translateBar">
       <div class="drop">
@@ -108,6 +115,7 @@
         <p id="k-watermark" class="g-watermark" hidden>There are some items that haven't been sorted by the AI yet. Please click the AI button to sort the unsorted items.</p>
       </div>
     </div>
+    <div class="tool" id="tool-routine" hidden><ul id="r-list" class="g-list"></ul></div>
     <div class="tool" id="tool-pomodoro" hidden>
       <h2 id="p-title" class="p-title"></h2>
     <section class="pomodoro-app" data-pomodoro-app aria-labelledby="p-title">
@@ -232,6 +240,7 @@
     <button id="newButton" class="ic" type="button" aria-label="New translation" title="New translation"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
   </div>
   <nav id="sideTabs" class="sections tlist" aria-label="Translation tabs"></nav>
+  <nav id="taskTabs" class="sections tlist" aria-label="Task tabs" hidden><button class="tab-item" type="button" data-task-tab="task" aria-current="true"><span class="tab-title">Task</span></button><button class="tab-item" type="button" data-task-tab="routine"><span class="tab-title">Routine</span></button><button class="tab-item" type="button" data-task-tab="notes"><span class="tab-title">Notes</span></button></nav>
 </aside>
 
 <!-- Clear conversation confirmation -->
@@ -298,6 +307,22 @@
     <div class="acts">
       <button class="btn plain" type="button" data-close>Cancel</button>
       <button id="k-deleteConfirm" class="btn dng" type="submit" disabled>Delete item</button>
+    </div>
+  </form>
+</div>
+
+<!-- Delete routine item confirmation -->
+<div class="modal full del" id="r-deleteModal" hidden>
+  <div class="backdrop" data-close></div>
+  <form class="dialog narrow" id="r-deleteForm" role="dialog" aria-modal="true" aria-labelledby="r-deleteTitle">
+    <h2 id="r-deleteTitle">Delete this item?</h2>
+    <p>This permanently deletes the item, including from the database.</p>
+    <label class="f">Type DELETE to confirm
+      <input id="r-deletePhrase" type="text" autocomplete="off">
+    </label>
+    <div class="acts">
+      <button class="btn plain" type="button" data-close>Cancel</button>
+      <button id="r-deleteConfirm" class="btn dng" type="submit" disabled>Delete item</button>
     </div>
   </form>
 </div>

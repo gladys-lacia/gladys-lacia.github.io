@@ -174,6 +174,7 @@
     gLoad();
     gLoadTimes();
     kLoad();
+    rLoad();
     if (state.token) tLoadAll();
   }
 
@@ -182,6 +183,7 @@
     state.user = "";
     gReset();
     kReset();
+    rReset();
     window.grenchekPomodoro.reset();
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
@@ -210,6 +212,7 @@
     mShow(id);
     kShow(id);
     pShow(id);
+    rShow(id);
     closeMenus();
     applyOffline();
   }
@@ -662,6 +665,12 @@
   function applyOffline() {
     gRender();
     gTimes();
+    rRender();
+    if (online && !appView.hidden && !$("tool-routine").hidden && !state.token) {
+      setSidebar(false);
+      showLogin("Log in again to use Routine.");
+      return;
+    }
     kRender();
     if (online && !appView.hidden && (!$("tool-task").hidden || !$("tool-pomodoro").hidden) && !state.token) {
       setSidebar(false);
@@ -696,6 +705,7 @@
     if (cameBack && state.token && !tState.busy) { showError(""); tLoadAll(); }
     if (cameBack && state.token) gLoad();
     if (cameBack && state.token) kLoad();
+    if (cameBack && state.token) rLoad();
   }
 
   const network = window.Capacitor?.Plugins?.Network;
@@ -1714,6 +1724,262 @@
     popClose($("p-endModal"));
     kChange("update", item.id, { log: pEntry("end"), done: true });
     window.grenchekPomodoro.reset();
+  });
+
+  /* ---------- Routine ---------- */
+  const NO_QUEUE = "There are no queued items left to do right now.";
+  const rState = { tab: "task" };
+  const rClean = () => ({ items: [], queue: [], others: {}, draft: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, deleteId: null });
+  Object.assign(rState, rClean());
+  // kApi adds "/api/task", so this reaches /api/taskroutine.
+  const rApi = (path, options) => kApi(`routine${path}`, options);
+  async function rFile(method, value) {
+    const local = window.Capacitor?.Plugins?.LocalLogin;
+    if (!local) return;
+    try { await local[method]({ data: JSON.stringify(value) }); } catch (error) { showError(error.message); }
+  }
+  const rKeep = () => rFile("saveRoutineQueue", { ...rState.others, [kUser()]: rState.queue });
+  function rRestore() {
+    return rState.restoring ||= (async () => {
+      const local = window.Capacitor?.Plugins?.LocalLogin;
+      const session = kState.session;
+      const read = async (name) => { try { return JSON.parse((await local[name]()).data); } catch { return null; } };
+      const saved = local ? await read("readRoutine") : null;
+      const waiting = local ? await read("readRoutineQueue") : null;
+      if (session !== kState.session) return;
+      if (saved?.user === kUser()) rState.items = saved.items;
+      rState.others = waiting || {};
+      rState.queue = rState.others[kUser()] || [];
+      if (rState.queue.length) { rState.offlineData = true; rState.note = "local"; }
+      rState.restored = true;
+      rRender();
+    })();
+  }
+  function rApply(items) {
+    rState.items = items;
+    rState.version += 1;
+    rFile("saveRoutine", { user: kUser(), items });
+  }
+  function rView() {
+    let items = rState.items.map((item) => ({ ...item }));
+    rState.queue.forEach((op) => {
+      if (op.type === "add") {
+        if (!op.removed) items.push({ id: op.key, item: op.item, checked: Number(op.checks.at(-1)?.checked || false) });
+      } else if (op.type === "delete") {
+        items = items.filter((item) => item.id !== op.id);
+      } else {
+        const item = items.find((entry) => entry.id === op.id);
+        if (!item) return;
+        if (op.body.item !== undefined) item.item = op.body.item;
+        if (op.body.checked !== undefined) item.checked = Number(op.body.checked);
+      }
+    });
+    return items.sort((a, b) => a.item.localeCompare(b.item, undefined, { sensitivity: "base" }));
+  }
+  function rChange(type, id, body) {
+    const added = rState.queue.find((op) => op.type === "add" && op.key === id);
+    if (type === "add") rState.queue.push({ type, key: -(Date.now() + Math.random()), item: body.item, checks: [] });
+    else if (added) {
+      if (type === "update") {
+        if (body.item !== undefined) added.item = body.item;
+        if (body.checked !== undefined) added.checks.push(body);
+      } else if (added === rState.inflight) added.removed = true;
+      else rState.queue.splice(rState.queue.indexOf(added), 1);
+    } else rState.queue.push({ type, id, body });
+    if (!online || !state.token) { rState.offlineData = true; rState.note = "local"; }
+    else if (!rState.offlineData) rState.note = "";
+    rKeep();
+    rRender();
+    rSync();
+  }
+  async function rSend(op) {
+    if (op.type === "delete") return rApply((await rApi(`/items/${op.id}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } })).items);
+    if (op.type === "update") return rApply((await rApi(`/items/${op.id}`, { method: "PUT", body: op.body })).items);
+    const text = op.item;
+    const { items } = await rApi("/items", { method: "POST", body: { item: text } });
+    const id = Math.max(...items.filter((item) => item.item === text).map((item) => item.id));
+    const next = op.checks.map((body) => ({ type: "update", id, body }));
+    if (op.item !== text) next.push({ type: "update", id, body: { item: op.item } });
+    rState.queue.splice(1, 0, ...(op.removed ? [{ type: "delete", id }] : next));
+    rApply(items);
+  }
+  async function rSync() {
+    await rRestore();
+    if (rState.flushing || !online || !state.token || !rState.queue.length) return;
+    const session = kState.session;
+    rState.flushing = true;
+    while (online && rState.queue.length && session === kState.session) {
+      const op = rState.queue[0];
+      rState.inflight = op;
+      if (rState.offlineData) {
+        rState.note = "sync";
+        rState.eta = Math.max(1, Math.ceil((rState.queue.length * rState.average) / 1000));
+        rRender();
+      }
+      const started = Date.now();
+      try {
+        await rSend(op);
+      } catch (error) {
+        if (session !== kState.session) return;
+        if (!error.status || error.status >= 500) {
+          rState.offlineData = true;
+          rState.note = "local";
+          showError(error.message);
+          break;
+        }
+        if (error.status !== 404) showError(error.message);
+      }
+      if (session !== kState.session) return;
+      rState.average = Date.now() - started;
+      rState.queue.shift();
+      rKeep();
+      rRender();
+    }
+    if (session !== kState.session) return;
+    rState.inflight = null;
+    rState.flushing = false;
+    if (!rState.queue.length && rState.offlineData) { rState.offlineData = false; rState.note = "synced"; }
+    rRender();
+  }
+  async function rLoad() {
+    await rSync();
+    rRender();
+    const version = rState.version;
+    if (!online || !state.token || rState.queue.length) return;
+    try {
+      const { items } = await rApi("/items");
+      if (version !== rState.version) return;
+      rApply(items);
+      rRender();
+    } catch (error) {
+      if (error.message && !$("tool-routine").hidden) showError(error.message);
+    }
+  }
+  setInterval(() => { if (rState.queue.length) rSync(); }, 30000);
+  function rReset() {
+    Object.assign(rState, rClean(), { tab: "task" });
+    rMark();
+    rRender();
+  }
+  function rRow(item) {
+    const editing = rState.draft && rState.draft.id === (item ? item.id : null);
+    const row = el("li", "g-row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(item?.checked);
+    box.disabled = editing;
+    box.setAttribute("aria-label", item ? item.item : "New item");
+    box.addEventListener("change", () => {
+      const { at, tz } = pEntry("check");
+      rChange("update", item.id, { checked: box.checked, at, tz });
+    });
+    const main = el("div", "g-main");
+    const acts = el("div", "g-acts");
+    if (editing) {
+      const input = el("textarea", "g-input");
+      input.rows = 1;
+      input.maxLength = 200;
+      input.value = rState.draft.text;
+      input.setAttribute("aria-label", "Item");
+      input.addEventListener("input", () => { rState.draft.text = input.value; kGrow(input); });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); rSave(); }
+        else if (event.key === "Escape") rCancel();
+      });
+      main.append(input);
+      acts.append(kButton("check", "Save", rSave, false), kButton("close", "Cancel", rCancel, false));
+    } else {
+      main.append(el("span", "g-text", item.item));
+      acts.append(
+        kButton("edit", "Edit", () => { rState.draft = { id: item.id, text: item.item }; rRender(true); }, false),
+        kButton("trash", "Delete", () => {
+          rState.deleteId = item.id;
+          $("r-deletePhrase").value = "";
+          $("r-deleteConfirm").disabled = true;
+          popOpen($("r-deleteModal"), $("r-deletePhrase"));
+        }, Boolean(item.checked))
+      );
+    }
+    row.append(box, main, acts);
+    return row;
+  }
+  function rRender(focus) {
+    const list = $("r-list");
+    const typing = list.contains(document.activeElement) && document.activeElement.classList.contains("g-input");
+    list.replaceChildren();
+    if (rState.draft && rState.draft.id === null) list.append(rRow());
+    rView().forEach((item) => list.append(rRow(item)));
+    if (!list.children.length) list.append(el("li", "g-empty", "No items yet."));
+    const input = list.querySelector(".g-input");
+    if (input) {
+      kGrow(input);
+      if (focus || typing) input.focus();
+    }
+    $("r-add").disabled = !rState.restored;
+    $("r-copy").disabled = !rState.restored;
+    const note = $("r-note");
+    const time = rState.eta < 60 ? `${rState.eta}s` : `${Math.floor(rState.eta / 60)}m ${rState.eta % 60}s`;
+    note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[rState.note] || "";
+    note.className = `g-note ${rState.note}`;
+  }
+  function rCancel() {
+    rState.draft = null;
+    rRender();
+  }
+  function rSave() {
+    const draft = rState.draft;
+    const text = draft ? draft.text.replace(/\s+/g, " ").trim() : "";
+    if (!text) return;
+    showError("");
+    rState.draft = null;
+    rChange(draft.id === null ? "add" : "update", draft.id, { item: text });
+  }
+  const rMark = () => document.querySelectorAll("#taskTabs button").forEach((button) => button.setAttribute("aria-current", String(button.dataset.taskTab === rState.tab)));
+  function rShow(id) {
+    const onTask = id === "task";
+    const tab = onTask ? rState.tab : "";
+    $("taskTabs").hidden = !onTask;
+    $("tool-routine").hidden = tab !== "routine";
+    $("routineBar").hidden = tab !== "routine";
+    if (!onTask) return;
+    $("tool-task").hidden = tab !== "task";
+    $("taskBar").hidden = tab !== "task";
+    $("soon").hidden = tab !== "notes";
+    $("soon").textContent = "Notes is not built yet.";
+    if (tab === "routine") { showError(""); rLoad(); }
+  }
+  document.querySelectorAll("#taskTabs button").forEach((button) => {
+    button.addEventListener("click", () => {
+      rState.tab = button.dataset.taskTab;
+      rMark();
+      setSidebar(false);
+      setTool("task");
+    });
+  });
+  $("r-add").addEventListener("click", () => {
+    if (!rState.draft || rState.draft.id !== null) rState.draft = { id: null, text: "" };
+    rRender(true);
+    $("r-list").scrollTop = 0;
+  });
+  $("r-copy").addEventListener("click", async () => {
+    const icon = $("r-copy").querySelector("use");
+    const queued = rView().filter((item) => !item.checked).map((item) => `- ${item.item}`);
+    try {
+      await navigator.clipboard.writeText(queued.join("\n") || NO_QUEUE);
+      icon.setAttribute("href", "#i-check");
+      setTimeout(() => icon.setAttribute("href", "#i-copy"), 1500);
+    } catch {
+      showError("Copy failed");
+    }
+  });
+  $("r-deletePhrase").addEventListener("input", () => {
+    $("r-deleteConfirm").disabled = $("r-deletePhrase").value.trim() !== DELETE_PHRASE;
+  });
+  $("r-deleteForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("r-deletePhrase").value.trim() !== DELETE_PHRASE) return;
+    popClose($("r-deleteModal"));
+    rChange("delete", rState.deleteId);
   });
 
   /* ---------- Type EDIT to confirm ---------- */
