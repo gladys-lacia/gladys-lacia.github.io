@@ -1116,36 +1116,39 @@
     if (!on) return;
     showError("");
     gLoad();
+    kLoad();
   }
   function mList(tag, items) {
     const list = el(tag, "m-list");
     items.forEach((item) => list.append(el("li", item.checked ? "done" : "", item.item)));
     return list;
   }
-  // Shows only what localdata-grocerylist.json holds (gState.items).
+  // Shows only what localdata-grocerylist.json (gState.items) or localdata-task.json (kState.items) holds.
   function mRender() {
     const on = !appView.hidden && !$("tool-matrix").hidden;
-    const blank = on && gState.restored && !gState.hasBackup && (!online || !state.token || gState.unreachable);
+    const grocery = mState.source === "grocery";
+    const source = grocery ? gState : kState;
+    const blank = on && source.restored && !source.hasBackup && (!online || !state.token || source.unreachable);
     if (blank && online && !state.token) { showLogin("Log in again to use Eisenhower Matrix."); return; }
     if (blank || mState.blank) {
       mState.blank = blank;
       $("m-blank").hidden = !blank;
       document.body.classList.toggle("no-data", blank);
-      [$("topEnd"), document.querySelector(".bar"), $("main")].forEach((node) => { node.inert = blank; });
+      // The list dropdown stays usable, so the other list can still be opened.
+      [$("topEnd"), document.querySelector(".bar .js-sidebar-toggle"), ...document.querySelectorAll("#matrixBar [data-view]"), $("main")].forEach((node) => { node.inert = blank; });
       sidebar.inert = blank || !sidebar.classList.contains("open");
     }
     if (!on) return;
 
-    const grocery = mState.source === "grocery";
-    $("soon").hidden = grocery;
-    $("soon").textContent = "Task is not built yet.";
+    $("soon").hidden = true;
     const box = $("tool-matrix");
     box.hidden = false;
     box.replaceChildren();
     document.querySelectorAll("#matrixBar [data-view]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.view === mState.view)));
-    if (!grocery) return;
 
-    const items = [...gState.items].sort((a, b) => a.unsorted_order - b.unsorted_order);
+    // A task is crossed out once it is done. Its checkbox only picks it for Pomodoro.
+    const rows = grocery ? source.items : source.items.map((item) => ({ ...item, checked: item.done }));
+    const items = [...rows].sort((a, b) => a.unsorted_order - b.unsorted_order);
     const groups = G_SECTIONS.map((name, index) => items.filter((item) => item.sorted_number === index + 1));
     if (mState.view === "eye") {
       const grid = el("div", "m-grid");
