@@ -366,6 +366,50 @@ public class LocalLoginPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void saveCountdown(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), "localdata-countdown.json"))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline countdown data could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readCountdown(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), "localdata-countdown.json"))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline countdown data is saved on this phone.");
+        }
+    }
+
+    @PluginMethod
+    public void saveCountdownQueue(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), "data2sync-countdown.json"))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline countdown changes could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readCountdownQueue(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), "data2sync-countdown.json"))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline countdown changes is saved on this phone.");
+        }
+    }
+
     // When the saved offline login stops working, for the time shown in the sidebar.
     @PluginMethod
     public void offlineLogin(PluginCall call) {

@@ -143,6 +143,8 @@
   function closeMenus() {
     $("m-menu").hidden = true;
     $("m-button").setAttribute("aria-expanded", "false");
+    $("c-menu").hidden = true;
+    $("c-button").setAttribute("aria-expanded", "false");
     [[toolMenu, toolButton], [tTabList, tabButton], [modeMenu, modeButton]].forEach(([menu, button]) => {
       menu.hidden = true;
       button.setAttribute("aria-expanded", "false");
@@ -176,6 +178,7 @@
     kLoad();
     nLoad();
     rLoad();
+    cLoad();
     if (state.token) tLoadAll();
   }
 
@@ -186,6 +189,7 @@
     kReset();
     nReset();
     rReset();
+    cReset();
     window.grenchekPomodoro.reset();
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
     Object.assign(tState, { modes: [], tabs: [], messages: {}, activeId: null, pending: null, busy: false });
@@ -216,6 +220,7 @@
     pShow(id);
     rShow(id);
     nShow(id);
+    cShow(id);
     if (id === "task" && rState.tab !== "task") toolTitle.textContent = rState.tab === "routine" ? "Task (Routine)" : "# Notes";
     closeMenus();
     applyOffline();
@@ -681,6 +686,12 @@
       showLogin("Log in again to use Notes.");
       return;
     }
+    cRender();
+    if (online && !appView.hidden && !$("tool-countdown").hidden && !state.token) {
+      setSidebar(false);
+      showLogin("Log in again to use Countdown.");
+      return;
+    }
     kRender();
     if (online && !appView.hidden && (!$("tool-task").hidden || !$("tool-pomodoro").hidden) && !state.token) {
       setSidebar(false);
@@ -717,6 +728,7 @@
     if (cameBack && state.token) kLoad();
     if (cameBack && state.token) rLoad();
     if (cameBack && state.token) nLoad();
+    if (cameBack && state.token) cLoad();
   }
 
   const network = window.Capacitor?.Plugins?.Network;
@@ -2269,6 +2281,325 @@
     if ($("n-deletePhrase").value.trim() !== DELETE_PHRASE) return;
     popClose($("n-deleteModal"));
     nChange("delete", nState.deleteId);
+  });
+
+  /* ---------- Countdown ---------- */
+  const C_TITLE = "Write down what this is about.";
+  const C_CONTENT = "Write the notes here.";
+  // skew: Worker server time minus device time, so "today" follows the server in UTC+0.
+  const cClean = () => ({ view: "eye", unit: "Days", skew: 0, items: [], queue: [], others: {}, draft: {}, draftId: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, deleteId: null });
+  const cState = cClean();
+  // kApi adds "/api/task", so this reaches /api/taskcountdown.
+  const cApi = (path, options) => kApi(`countdown${path}`, options);
+  const cKeep = () => rFile("saveCountdownQueue", { ...cState.others, [kUser()]: cState.queue });
+  const cSaveLocal = () => rFile("saveCountdown", { user: kUser(), items: cState.items, skew: cState.skew });
+  function cRestore() {
+    return cState.restoring ||= (async () => {
+      const local = window.Capacitor?.Plugins?.LocalLogin;
+      const session = kState.session;
+      const read = async (name) => { try { return JSON.parse((await local[name]()).data); } catch { return null; } };
+      const saved = local ? await read("readCountdown") : null;
+      const waiting = local ? await read("readCountdownQueue") : null;
+      if (session !== kState.session) return;
+      if (saved?.user === kUser()) { cState.items = saved.items; cState.skew = saved.skew || 0; }
+      cState.others = waiting || {};
+      cState.queue = cState.others[kUser()] || [];
+      if (cState.queue.length) { cState.offlineData = true; cState.note = "local"; }
+      cState.restored = true;
+      cRender();
+    })();
+  }
+  function cApply(data) {
+    cState.items = data.items;
+    cState.skew = data.now - Date.now();
+    cState.version += 1;
+    cSaveLocal();
+  }
+  // Newest first. Only one item can be checked.
+  function cView() {
+    let items = cState.items.map((item) => ({ ...item }));
+    const only = (id) => items.forEach((item) => { if (item.id !== id) item.checked = 0; });
+    cState.queue.forEach((op) => {
+      if (op.type === "add") {
+        if (op.removed) return;
+        items.unshift({ id: op.key, title: op.title, date: op.date, content: op.content, checked: op.checked });
+        if (op.checked) only(op.key);
+      } else if (op.type === "delete") {
+        items = items.filter((item) => item.id !== op.id);
+      } else {
+        const item = items.find((entry) => entry.id === op.id);
+        if (!item) return;
+        Object.assign(item, op.body);
+        if (op.body.checked) only(op.id);
+      }
+    });
+    return items;
+  }
+  function cChange(type, id, body) {
+    const added = cState.queue.find((op) => op.type === "add" && op.key === id);
+    if (type === "add") cState.queue.push({ type, key: -(Date.now() + Math.random()), title: "", date: "", content: "", checked: 0 });
+    else if (added) {
+      if (type === "update") Object.assign(added, body);
+      else if (added === cState.inflight) added.removed = true;
+      else cState.queue.splice(cState.queue.indexOf(added), 1);
+    } else cState.queue.push({ type, id, body });
+    if (!online || !state.token) { cState.offlineData = true; cState.note = "local"; }
+    else if (!cState.offlineData) cState.note = "";
+    cKeep();
+    cRender();
+    cSync();
+  }
+  async function cSend(op) {
+    if (op.type === "delete") return cApply(await cApi(`/items/${op.id}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } }));
+    if (op.type === "update") return cApply(await cApi(`/items/${op.id}`, { method: "PUT", body: op.body }));
+    const sent = { title: op.title, date: op.date, content: op.content, checked: Boolean(op.checked) };
+    const data = await cApi("/items", { method: "POST", body: sent });
+    const body = {};
+    ["title", "date", "content"].forEach((key) => { if (op[key] !== sent[key]) body[key] = op[key]; });
+    if (Boolean(op.checked) !== sent.checked) body.checked = Boolean(op.checked);
+    if (op.removed) cState.queue.splice(1, 0, { type: "delete", id: data.id });
+    else if (Object.keys(body).length) cState.queue.splice(1, 0, { type: "update", id: data.id, body });
+    if (cState.draftId === op.key) cState.draftId = data.id;
+    cApply(data);
+  }
+  async function cSync() {
+    await cRestore();
+    if (cState.flushing || !online || !state.token || !cState.queue.length) return;
+    const session = kState.session;
+    cState.flushing = true;
+    while (online && cState.queue.length && session === kState.session) {
+      const op = cState.queue[0];
+      cState.inflight = op;
+      if (cState.offlineData) {
+        cState.note = "sync";
+        cState.eta = Math.max(1, Math.ceil((cState.queue.length * cState.average) / 1000));
+        cRender();
+      }
+      const started = Date.now();
+      try {
+        await cSend(op);
+      } catch (error) {
+        if (session !== kState.session) return;
+        if (!error.status || error.status >= 500) {
+          cState.offlineData = true;
+          cState.note = "local";
+          showError(error.message);
+          break;
+        }
+        if (error.status !== 404) showError(error.message);
+      }
+      if (session !== kState.session) return;
+      cState.average = Date.now() - started;
+      cState.queue.shift();
+      cKeep();
+      cRender();
+    }
+    if (session !== kState.session) return;
+    cState.inflight = null;
+    cState.flushing = false;
+    if (!cState.queue.length && cState.offlineData) { cState.offlineData = false; cState.note = "synced"; }
+    cRender();
+  }
+  async function cLoad() {
+    await cSync();
+    cRender();
+    const version = cState.version;
+    if (!online || !state.token || cState.queue.length) return;
+    try {
+      const data = await cApi("/items");
+      if (version !== cState.version) return;
+      cApply(data);
+      cRender();
+    } catch (error) {
+      if (error.message && !$("tool-countdown").hidden) showError(error.message);
+    }
+  }
+  setInterval(() => { if (cState.queue.length) cSync(); }, 30000);
+  function cReset() {
+    Object.assign(cState, cClean());
+    cPick("Days");
+  }
+  function cShow(id) {
+    const on = id === "countdown";
+    $("tool-countdown").hidden = !on;
+    $("countdownBar").hidden = !on;
+    if (!on) return;
+    $("soon").hidden = true;
+    showError("");
+    cLoad();
+  }
+  // Adds months to a UTC date, keeping the day inside the target month.
+  function cAdd(date, months) {
+    const y = date.getUTCFullYear();
+    const m = date.getUTCMonth() + months;
+    return new Date(Date.UTC(y, m, Math.min(date.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate())));
+  }
+  function cBetween(from, to, unit) {
+    if (unit === "Days") return (to - from) / 86400000;
+    const step = unit === "Years" ? 12 : 1;
+    let n = 0;
+    while (cAdd(from, (n + 1) * step) <= to) n += 1;
+    const low = cAdd(from, n * step);
+    return n + (to - low) / (cAdd(from, (n + 1) * step) - low);
+  }
+  // Elapsed since the date, and left until its next yearly anniversary (or until the date, if it is still ahead).
+  function cLines(value) {
+    const unit = cState.unit;
+    const name = unit.toLowerCase();
+    if (!value) return [`() ${name}`, `() ${name} left`];
+    const today = new Date(new Date(Date.now() + cState.skew).toISOString().slice(0, 10));
+    const start = new Date(value);
+    let next = start;
+    for (let years = 1; next < today; years += 1) next = cAdd(start, years * 12);
+    const show = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+    let left = cBetween(today, next, unit);
+    // Years left is the share of the current anniversary year still to go.
+    if (unit === "Years" && next > start && next > today) {
+      const previous = cAdd(next, -12);
+      if (today > previous) left = (next - today) / (next - previous);
+    }
+    return [`${show(start < today ? cBetween(start, today, unit) : 0)} ${name}`, `${show(left)} ${name} left`];
+  }
+  const cDateText = (value) => (value ? new Date(value).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }) : "Date");
+  function cRow(item, locked) {
+    const row = el("li", "g-row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(item.checked);
+    box.disabled = locked && !item.checked;
+    box.setAttribute("aria-label", item.title || C_TITLE);
+    box.addEventListener("change", () => cChange("update", item.id, { checked: box.checked }));
+    const main = el("div", "g-main");
+    const [passed, left] = cLines(item.date);
+    main.append(el("span", "n-title", item.title || C_TITLE), el("span", "g-text", passed), el("span", "g-text", left));
+    const remove = kButton("trash", "Delete", () => {
+      cState.deleteId = item.id;
+      $("c-deletePhrase").value = "";
+      $("c-deleteConfirm").disabled = true;
+      popOpen($("c-deleteModal"), $("c-deletePhrase"));
+    }, false);
+    remove.classList.add("n-del");
+    row.append(box, main, remove);
+    return row;
+  }
+  // field is "title", "date" or "content".
+  function cPart(item, field) {
+    const part = el("div", `n-part n-part-${field}`);
+    const body = el("div", field === "date" ? "c-date" : "n-body");
+    const acts = el("div", "g-acts");
+    const placeholder = { title: C_TITLE, date: "Date", content: C_CONTENT }[field];
+    if (cState.draft[field] === undefined) {
+      body.append(el("div", "n-text", field === "date" ? cDateText(item.date) : item[field] || placeholder));
+      acts.append(kButton("edit", "Edit", () => { cState.draft[field] = item[field]; cRender(field); }, false));
+    } else {
+      const input = el(field === "date" ? "input" : "textarea", field === "date" ? "" : "g-input");
+      if (field === "date") input.type = "date";
+      else { input.rows = 1; input.maxLength = field === "title" ? 200 : 20000; input.placeholder = placeholder; }
+      input.dataset.field = field;
+      input.value = cState.draft[field];
+      input.setAttribute("aria-label", placeholder);
+      const cancel = () => { delete cState.draft[field]; cRender(); };
+      const save = () => {
+        const value = cState.draft[field];
+        const text = field === "title" ? value.replace(/\s+/g, " ").trim() : value.trim();
+        delete cState.draft[field];
+        showError("");
+        if (text === item[field]) cRender();
+        else cChange("update", item.id, { [field]: text });
+      };
+      const shown = field === "date" ? el("div", "g-input", cDateText(input.value)) : null;
+      input.addEventListener("input", () => {
+        cState.draft[field] = input.value;
+        if (shown) shown.textContent = cDateText(input.value);
+        else if (field === "title") kGrow(input);
+      });
+      if (shown) input.addEventListener("click", () => { try { input.showPicker(); } catch { /* the picker opens by itself */ } });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && field !== "content") { event.preventDefault(); save(); }
+        else if (event.key === "Escape") cancel();
+      });
+      if (shown) body.append(shown);
+      body.append(input);
+      acts.append(kButton("check", "Save", save, false), kButton("close", "Cancel", cancel, false));
+    }
+    part.append(body, acts);
+    return part;
+  }
+  function cRender(focus) {
+    const items = cView();
+    const item = items.find((entry) => entry.checked);
+    if (!item) cState.view = "eye";
+    if (cState.draftId !== (item?.id ?? null)) { cState.draft = {}; cState.draftId = item?.id ?? null; }
+    const notes = cState.view === "notes";
+    const list = $("c-list");
+    const view = $("c-view");
+    const active = view.contains(document.activeElement) ? document.activeElement : null;
+    const held = active?.dataset.field ? { field: active.dataset.field, start: active.selectionStart, end: active.selectionEnd, top: active.scrollTop } : null;
+    const scrolled = view.querySelector(".n-part-content .n-body")?.scrollTop || 0;
+    list.hidden = notes;
+    view.hidden = !notes;
+    list.replaceChildren(...items.map((entry) => cRow(entry, Boolean(item))));
+    if (!items.length) list.append(el("li", "g-empty", "No items yet."));
+    view.replaceChildren();
+    if (notes) {
+      view.append(cPart(item, "title"), cPart(item, "date"), cPart(item, "content"));
+      view.querySelector(".n-part-content .n-body").scrollTop = scrolled;
+      const title = view.querySelector('[data-field="title"]');
+      if (title) kGrow(title);
+      const input = view.querySelector(`[data-field="${focus || held?.field}"]`);
+      if (input) {
+        input.focus();
+        if (held && !focus && held.field !== "date") { input.setSelectionRange(held.start, held.end); input.scrollTop = held.top; }
+      }
+    }
+    $("c-eye").setAttribute("aria-pressed", String(!notes));
+    $("c-notes").setAttribute("aria-pressed", String(notes));
+    $("c-notes").disabled = !item;
+    $("c-add").hidden = notes;
+    $("c-add").disabled = !cState.restored;
+    $("c-copy").hidden = !notes;
+    const note = $("c-note");
+    const time = cState.eta < 60 ? `${cState.eta}s` : `${Math.floor(cState.eta / 60)}m ${cState.eta % 60}s`;
+    note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[cState.note] || "";
+    note.className = `g-note ${cState.note}`;
+  }
+  function cPick(unit) {
+    cState.unit = unit;
+    $("c-unit").textContent = unit;
+    document.querySelectorAll("#c-menu button").forEach((button) => button.toggleAttribute("aria-current", button.dataset.unit === unit));
+    cRender();
+  }
+  $("c-button").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = $("c-menu").hidden;
+    closeMenus();
+    $("c-menu").hidden = !open;
+    $("c-button").setAttribute("aria-expanded", String(open));
+  });
+  document.querySelectorAll("#c-menu button").forEach((button) => button.addEventListener("click", () => cPick(button.dataset.unit)));
+  $("c-eye").addEventListener("click", () => { cState.view = "eye"; cRender(); });
+  $("c-notes").addEventListener("click", () => { cState.view = "notes"; cRender(); });
+  $("c-add").addEventListener("click", () => { cChange("add"); $("c-list").scrollTop = 0; });
+  $("c-copy").addEventListener("click", async () => {
+    const icon = $("c-copy").querySelector("use");
+    const item = cView().find((entry) => entry.checked);
+    if (!item) return;
+    try {
+      await navigator.clipboard.writeText(`# ${item.title || C_TITLE}\n${cDateText(item.date)}\n${item.content || C_CONTENT}`);
+      icon.setAttribute("href", "#i-check");
+      setTimeout(() => icon.setAttribute("href", "#i-copy"), 1500);
+    } catch {
+      showError("Copy failed");
+    }
+  });
+  $("c-deletePhrase").addEventListener("input", () => {
+    $("c-deleteConfirm").disabled = $("c-deletePhrase").value.trim() !== DELETE_PHRASE;
+  });
+  $("c-deleteForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("c-deletePhrase").value.trim() !== DELETE_PHRASE) return;
+    popClose($("c-deleteModal"));
+    cChange("delete", cState.deleteId);
   });
 
   /* ---------- Type EDIT to confirm ---------- */
