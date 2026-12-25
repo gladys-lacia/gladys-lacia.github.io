@@ -322,6 +322,50 @@ public class LocalLoginPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void saveNotes(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), "localdata-tasknotes.json"))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline notes could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readNotes(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), "localdata-tasknotes.json"))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline notes is saved on this phone.");
+        }
+    }
+
+    @PluginMethod
+    public void saveNotesQueue(PluginCall call) {
+        try (OutputStream stream = new FileOutputStream(new File(getContext().getNoBackupFilesDir(), "data2sync-tasknotes.json"))) {
+            stream.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("The offline note changes could not be saved.");
+        }
+    }
+
+    @PluginMethod
+    public void readNotesQueue(PluginCall call) {
+        try (InputStream in = new FileInputStream(new File(getContext().getNoBackupFilesDir(), "data2sync-tasknotes.json"))) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1; ) bytes.write(buffer, 0, n);
+            call.resolve(new JSObject().put("data", bytes.toString("UTF-8")));
+        } catch (Exception e) {
+            call.reject("No offline note changes is saved on this phone.");
+        }
+    }
+
     // When the saved offline login stops working, for the time shown in the sidebar.
     @PluginMethod
     public void offlineLogin(PluginCall call) {

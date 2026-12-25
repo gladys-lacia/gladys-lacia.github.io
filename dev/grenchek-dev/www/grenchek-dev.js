@@ -174,6 +174,7 @@
     gLoad();
     gLoadTimes();
     kLoad();
+    nLoad();
     rLoad();
     if (state.token) tLoadAll();
   }
@@ -183,6 +184,7 @@
     state.user = "";
     gReset();
     kReset();
+    nReset();
     rReset();
     window.grenchekPomodoro.reset();
     [KEY_TOKEN, KEY_USER, KEY_T_TAB].forEach(store.remove);
@@ -213,6 +215,7 @@
     kShow(id);
     pShow(id);
     rShow(id);
+    nShow(id);
     closeMenus();
     applyOffline();
   }
@@ -671,6 +674,12 @@
       showLogin("Log in again to use Routine.");
       return;
     }
+    nRender();
+    if (online && !appView.hidden && !$("tool-notes").hidden && !state.token) {
+      setSidebar(false);
+      showLogin("Log in again to use Notes.");
+      return;
+    }
     kRender();
     if (online && !appView.hidden && (!$("tool-task").hidden || !$("tool-pomodoro").hidden) && !state.token) {
       setSidebar(false);
@@ -706,6 +715,7 @@
     if (cameBack && state.token) gLoad();
     if (cameBack && state.token) kLoad();
     if (cameBack && state.token) rLoad();
+    if (cameBack && state.token) nLoad();
   }
 
   const network = window.Capacitor?.Plugins?.Network;
@@ -1985,6 +1995,276 @@
     if ($("r-deletePhrase").value.trim() !== DELETE_PHRASE) return;
     popClose($("r-deleteModal"));
     rChange("delete", rState.deleteId);
+  });
+
+  /* ---------- Notes ---------- */
+  const N_TITLE = "Write what this note is about.";
+  const N_CONTENT = "Write down the contents of this note.";
+  const nClean = () => ({ view: "eye", items: [], queue: [], others: {}, draft: {}, draftId: null, restoring: null, restored: false, flushing: false, inflight: null, offlineData: false, note: "", eta: 0, average: 1500, version: 0, deleteId: null });
+  const nState = nClean();
+  // kApi adds "/api/task", so this reaches /api/tasknotes.
+  const nApi = (path, options) => kApi(`notes${path}`, options);
+  const nKeep = () => rFile("saveNotesQueue", { ...nState.others, [kUser()]: nState.queue });
+  function nRestore() {
+    return nState.restoring ||= (async () => {
+      const local = window.Capacitor?.Plugins?.LocalLogin;
+      const session = kState.session;
+      const read = async (name) => { try { return JSON.parse((await local[name]()).data); } catch { return null; } };
+      const saved = local ? await read("readNotes") : null;
+      const waiting = local ? await read("readNotesQueue") : null;
+      if (session !== kState.session) return;
+      if (saved?.user === kUser()) nState.items = saved.items;
+      nState.others = waiting || {};
+      nState.queue = nState.others[kUser()] || [];
+      if (nState.queue.length) { nState.offlineData = true; nState.note = "local"; }
+      nState.restored = true;
+      nRender();
+    })();
+  }
+  function nApply(items) {
+    nState.items = items;
+    nState.version += 1;
+    rFile("saveNotes", { user: kUser(), items });
+  }
+  // Newest first. Only one note can be checked.
+  function nView() {
+    let items = nState.items.map((item) => ({ ...item }));
+    const only = (id) => items.forEach((item) => { if (item.id !== id) item.checked = 0; });
+    nState.queue.forEach((op) => {
+      if (op.type === "add") {
+        if (op.removed) return;
+        items.unshift({ id: op.key, title: op.title, content: op.content, checked: op.checked });
+        if (op.checked) only(op.key);
+      } else if (op.type === "delete") {
+        items = items.filter((item) => item.id !== op.id);
+      } else {
+        const item = items.find((entry) => entry.id === op.id);
+        if (!item) return;
+        Object.assign(item, op.body);
+        if (op.body.checked) only(op.id);
+      }
+    });
+    return items;
+  }
+  function nChange(type, id, body) {
+    const added = nState.queue.find((op) => op.type === "add" && op.key === id);
+    if (type === "add") nState.queue.push({ type, key: -(Date.now() + Math.random()), title: "", content: "", checked: 0 });
+    else if (added) {
+      if (type === "update") Object.assign(added, body);
+      else if (added === nState.inflight) added.removed = true;
+      else nState.queue.splice(nState.queue.indexOf(added), 1);
+    } else nState.queue.push({ type, id, body });
+    if (!online || !state.token) { nState.offlineData = true; nState.note = "local"; }
+    else if (!nState.offlineData) nState.note = "";
+    nKeep();
+    nRender();
+    nSync();
+  }
+  async function nSend(op) {
+    if (op.type === "delete") return nApply((await nApi(`/items/${op.id}`, { method: "DELETE", body: { confirm: DELETE_PHRASE } })).items);
+    if (op.type === "update") return nApply((await nApi(`/items/${op.id}`, { method: "PUT", body: op.body })).items);
+    const sent = { title: op.title, content: op.content, checked: Boolean(op.checked) };
+    const { items, id } = await nApi("/items", { method: "POST", body: sent });
+    // Changes made while the note was being added follow as their own step.
+    const body = {};
+    if (op.title !== sent.title) body.title = op.title;
+    if (op.content !== sent.content) body.content = op.content;
+    if (Boolean(op.checked) !== sent.checked) body.checked = Boolean(op.checked);
+    if (op.removed) nState.queue.splice(1, 0, { type: "delete", id });
+    else if (Object.keys(body).length) nState.queue.splice(1, 0, { type: "update", id, body });
+    if (nState.draftId === op.key) nState.draftId = id;
+    nApply(items);
+  }
+  async function nSync() {
+    await nRestore();
+    if (nState.flushing || !online || !state.token || !nState.queue.length) return;
+    const session = kState.session;
+    nState.flushing = true;
+    while (online && nState.queue.length && session === kState.session) {
+      const op = nState.queue[0];
+      nState.inflight = op;
+      if (nState.offlineData) {
+        nState.note = "sync";
+        nState.eta = Math.max(1, Math.ceil((nState.queue.length * nState.average) / 1000));
+        nRender();
+      }
+      const started = Date.now();
+      try {
+        await nSend(op);
+      } catch (error) {
+        if (session !== kState.session) return;
+        if (!error.status || error.status >= 500) {
+          nState.offlineData = true;
+          nState.note = "local";
+          showError(error.message);
+          break;
+        }
+        if (error.status !== 404) showError(error.message);
+      }
+      if (session !== kState.session) return;
+      nState.average = Date.now() - started;
+      nState.queue.shift();
+      nKeep();
+      nRender();
+    }
+    if (session !== kState.session) return;
+    nState.inflight = null;
+    nState.flushing = false;
+    if (!nState.queue.length && nState.offlineData) { nState.offlineData = false; nState.note = "synced"; }
+    nRender();
+  }
+  async function nLoad() {
+    await nSync();
+    nRender();
+    const version = nState.version;
+    if (!online || !state.token || nState.queue.length) return;
+    try {
+      const { items } = await nApi("/items");
+      if (version !== nState.version) return;
+      nApply(items);
+      nRender();
+    } catch (error) {
+      if (error.message && !$("tool-notes").hidden) showError(error.message);
+    }
+  }
+  setInterval(() => { if (nState.queue.length) nSync(); }, 30000);
+  function nReset() {
+    Object.assign(nState, nClean());
+    nRender();
+  }
+  function nRow(item, locked) {
+    const row = el("li", "g-row");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = Boolean(item.checked);
+    box.disabled = locked && !item.checked;
+    box.setAttribute("aria-label", item.title || N_TITLE);
+    box.addEventListener("change", () => nChange("update", item.id, { checked: box.checked }));
+    const main = el("div", "g-main");
+    main.append(el("span", "n-title", item.title || N_TITLE), el("span", "n-content", item.content || N_CONTENT));
+    const remove = kButton("trash", "Delete", () => {
+      nState.deleteId = item.id;
+      $("n-deletePhrase").value = "";
+      $("n-deleteConfirm").disabled = true;
+      popOpen($("n-deleteModal"), $("n-deletePhrase"));
+    }, false);
+    remove.classList.add("n-del");
+    row.append(box, main, remove);
+    return row;
+  }
+  // field is "title" or "content". The buttons sit outside the scrolling area, so they stay in place.
+  function nPart(item, field) {
+    const part = el("div", `n-part n-part-${field}`);
+    const body = el("div", "n-body");
+    const acts = el("div", "g-acts");
+    const placeholder = field === "title" ? N_TITLE : N_CONTENT;
+    if (nState.draft[field] === undefined) {
+      body.append(el("div", "n-text", item[field] || placeholder));
+      acts.append(kButton("edit", "Edit", () => {
+        nState.draft[field] = item[field];
+        nRender(field);
+      }, false));
+    } else {
+      const input = el("textarea", "g-input");
+      input.dataset.field = field;
+      input.rows = 1;
+      input.maxLength = field === "title" ? 200 : 20000;
+      input.placeholder = placeholder;
+      input.value = nState.draft[field];
+      input.setAttribute("aria-label", placeholder);
+      const cancel = () => { delete nState.draft[field]; nRender(); };
+      const save = () => {
+        const text = field === "title" ? input.value.replace(/\s+/g, " ").trim() : input.value.trim();
+        delete nState.draft[field];
+        showError("");
+        if (text === item[field]) nRender();
+        else nChange("update", item.id, { [field]: text });
+      };
+      input.addEventListener("input", () => { nState.draft[field] = input.value; if (field === "title") kGrow(input); });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && field === "title") { event.preventDefault(); save(); }
+        else if (event.key === "Escape") cancel();
+      });
+      body.append(input);
+      acts.append(kButton("check", "Save", save, false), kButton("close", "Cancel", cancel, false));
+    }
+    part.append(body, acts);
+    return part;
+  }
+  function nRender(focus) {
+    const items = nView();
+    const item = items.find((entry) => entry.checked);
+    if (!item) nState.view = "eye";
+    if (nState.draftId !== (item?.id ?? null)) { nState.draft = {}; nState.draftId = item?.id ?? null; }
+    const notes = nState.view === "notes";
+    const list = $("n-list");
+    const view = $("n-view");
+    // Keeps the cursor and scroll position when a sync redraws the screen.
+    const active = view.contains(document.activeElement) ? document.activeElement : null;
+    const held = active?.dataset.field ? { field: active.dataset.field, start: active.selectionStart, end: active.selectionEnd, top: active.scrollTop } : null;
+    const scrolled = view.querySelector(".n-part-content .n-body")?.scrollTop || 0;
+    list.hidden = notes;
+    view.hidden = !notes;
+    list.replaceChildren(...items.map((entry) => nRow(entry, Boolean(item))));
+    if (!items.length) list.append(el("li", "g-empty", "No items yet."));
+    view.replaceChildren();
+    if (notes) {
+      view.append(nPart(item, "title"), nPart(item, "content"));
+      view.querySelector(".n-part-content .n-body").scrollTop = scrolled;
+      const title = view.querySelector('[data-field="title"]');
+      if (title) kGrow(title);
+      const input = view.querySelector(`[data-field="${focus || held?.field}"]`);
+      if (input) {
+        input.focus();
+        if (held && !focus) { input.setSelectionRange(held.start, held.end); input.scrollTop = held.top; }
+      }
+    }
+    $("n-eye").setAttribute("aria-pressed", String(!notes));
+    $("n-notes").setAttribute("aria-pressed", String(notes));
+    $("n-notes").disabled = !item;
+    $("n-add").hidden = notes;
+    $("n-add").disabled = !nState.restored;
+    $("n-copy").hidden = !notes;
+    const note = $("n-note");
+    const time = nState.eta < 60 ? `${nState.eta}s` : `${Math.floor(nState.eta / 60)}m ${nState.eta % 60}s`;
+    note.textContent = { local: "Local Data Enabled", sync: time, synced: "Data Synced" }[nState.note] || "";
+    note.className = `g-note ${nState.note}`;
+  }
+  function nShow(id) {
+    const on = id === "task" && rState.tab === "notes";
+    $("tool-notes").hidden = !on;
+    $("notesBar").hidden = !on;
+    if (!on) return;
+    $("soon").hidden = true;
+    showError("");
+    nLoad();
+  }
+  $("n-eye").addEventListener("click", () => { nState.view = "eye"; nRender(); });
+  $("n-notes").addEventListener("click", () => { nState.view = "notes"; nRender(); });
+  $("n-add").addEventListener("click", () => {
+    nChange("add");
+    $("n-list").scrollTop = 0;
+  });
+  $("n-copy").addEventListener("click", async () => {
+    const icon = $("n-copy").querySelector("use");
+    const item = nView().find((entry) => entry.checked);
+    if (!item) return;
+    try {
+      await navigator.clipboard.writeText(`${item.title || N_TITLE}\n${item.content || N_CONTENT}`);
+      icon.setAttribute("href", "#i-check");
+      setTimeout(() => icon.setAttribute("href", "#i-copy"), 1500);
+    } catch {
+      showError("Copy failed");
+    }
+  });
+  $("n-deletePhrase").addEventListener("input", () => {
+    $("n-deleteConfirm").disabled = $("n-deletePhrase").value.trim() !== DELETE_PHRASE;
+  });
+  $("n-deleteForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("n-deletePhrase").value.trim() !== DELETE_PHRASE) return;
+    popClose($("n-deleteModal"));
+    nChange("delete", nState.deleteId);
   });
 
   /* ---------- Type EDIT to confirm ---------- */
