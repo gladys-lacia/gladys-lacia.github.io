@@ -216,6 +216,7 @@
     pShow(id);
     rShow(id);
     nShow(id);
+    if (id === "task" && rState.tab !== "task") toolTitle.textContent = rState.tab === "routine" ? "Task (Routine)" : "# Notes";
     closeMenus();
     applyOffline();
   }
