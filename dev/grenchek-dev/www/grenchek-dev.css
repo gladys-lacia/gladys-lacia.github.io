@@ -510,3 +510,6 @@ ul.m-list { list-style: none; padding: 0; font-size: 1rem; }
 #tool-matrix .m-card, #tool-matrix .m-single { display: flex; flex-direction: column; overflow: hidden; }
 #tool-matrix .m-card > h2, #tool-matrix .m-single > h2 { flex: 0 0 auto; }
 #tool-matrix .m-card > .m-list, #tool-matrix .m-single > .m-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+
+/* Matrix: dot bullets in the single-quadrant view */
+#tool-matrix .m-single > ul.m-list { list-style: disc; padding-left: 1.4em; }
