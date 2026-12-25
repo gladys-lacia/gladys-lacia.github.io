@@ -2531,6 +2531,7 @@
         toggle.setAttribute("aria-expanded", String(open));
       });
       show();
+      node.show = show;
       node.append(toggle, menu);
       return node;
     };
@@ -2546,8 +2547,16 @@
     yearBox.value = year;
     yearBox.dataset.field = "date";
     yearBox.setAttribute("aria-label", "Year");
+    // Shows only the days in the chosen month. February has 29 until a non-leap year is typed.
+    const fit = () => {
+      const year = /^\d{4}$/.test(yearBox.value) ? Number(yearBox.value) : 2000;
+      const limit = values.month ? new Date(Date.UTC(year, Number(values.month), 0)).getUTCDate() : 31;
+      if (Number(values.day) > limit) { values.day = ""; dayBox.show(); }
+      [...dayBox.lastChild.children].forEach((option) => { option.hidden = Number(option.dataset.value) > limit; });
+    };
     const update = () => {
       yearBox.value = yearBox.value.replace(/\D/g, "");
+      fit();
       const parts = [yearBox.value, values.month, values.day];
       cState.draft.date = parts.some(Boolean) ? parts.join("-") : "";
       button.disabled = !cValid(cState.draft.date);
@@ -2558,6 +2567,7 @@
     });
     [monthBox, dayBox, yearBox].forEach((node) => node.addEventListener("keydown", (event) => { if (event.key === "Escape") cancel(); }));
     button.disabled = !cValid(cState.draft.date);
+    fit();
     const fields = el("div", "c-date");
     fields.append(monthBox, dayBox, yearBox);
     return fields;

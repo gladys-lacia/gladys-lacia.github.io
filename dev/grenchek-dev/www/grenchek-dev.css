@@ -536,12 +536,12 @@ ul.m-list { list-style: none; padding: 0; font-size: 1rem; }
 /* ---------- Countdown ---------- */
 #c-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 24px; }
 .c-drop { flex: 0 0 auto; width: 96px; margin-right: 4px; }
-.c-date { display: flex; gap: 6px; }
+.c-date { position: relative; display: flex; gap: 6px; }
 .c-date .c-month { flex: 1; }
-.c-date .c-day { flex: 0 0 76px; }
+.c-date .c-day { position: static; flex: 0 0 76px; }
 .c-date input { width: 72px; min-width: 0; padding: 7px 10px; border: 1px solid var(--field); border-radius: 4px; background: var(--paper); font-weight: 700; color: var(--maroon); }
 .c-date input::placeholder { color: var(--maroon); opacity: 1; }
-.c-date .c-day .tab-menu:not([hidden]) { right: auto; width: 250px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.c-date .c-day .tab-menu:not([hidden]) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .c-date .c-day .tab-item { align-items: center; padding: 7px 0; }
 
 .no-data #matrixBar .drop { position: relative; z-index: 50; }
